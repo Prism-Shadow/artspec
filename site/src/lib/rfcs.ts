@@ -9,8 +9,10 @@ import {
   type RfcMeta,
   type RfcTreeNode,
 } from "artspec";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { prs as prRecords } from "virtual:artspec-rfc-prs";
+import type { RfcSidebarItem } from "@artspec/ui-astro/RfcShell.astro";
 
 export interface SiteRfcDoc {
   id: string;
@@ -148,4 +150,56 @@ export function buildSiteRfcTree(docs: readonly SiteRfcDoc[], lang: "en" | "zh" 
     rows,
     lang === "zh" ? { landed: "已落地", drafts: "讨论中" } : { landed: "Landed", drafts: "In Discussion" },
   );
+}
+
+export function shortRfcNumber(num: string): string {
+  return num.replace(/^[A-Z]+-/, "");
+}
+
+export function loadRfcReadme(): string {
+  const path = resolve(process.cwd(), "..", "rfcs", "README.md");
+  return existsSync(path) ? readFileSync(path, "utf8") : "";
+}
+
+export function buildRfcSidebar(
+  docs: readonly SiteRfcDoc[],
+  lang: "en" | "zh",
+  activeId: string,
+): RfcSidebarItem[] {
+  const items: RfcSidebarItem[] = [
+    {
+      id: "index",
+      title: lang === "zh" ? "总览" : "Overview",
+      href: withBase("rfcs/"),
+      active: activeId === "index",
+    },
+  ];
+  for (const d of docs) {
+    items.push({
+      id: d.id,
+      number: shortRfcNumber(d.number),
+      title: lang === "zh" ? (d.titleZh ?? d.titleEn) : d.titleEn,
+      href: lang === "zh" && d.rawZh ? withBase(`zh/rfcs/${d.slug}/`) : withBase(`rfcs/${d.slug}/`),
+      active: activeId === d.id,
+    });
+  }
+  return items;
+}
+
+export function pagerForRfc(
+  sidebarItems: readonly RfcSidebarItem[],
+  activeId: string,
+): { previous?: { title: string; href: string }; next?: { title: string; href: string } } {
+  const idx = sidebarItems.findIndex((i) => i.id === activeId);
+  if (idx < 0) return {};
+  const prev = sidebarItems[idx - 1];
+  const next = sidebarItems[idx + 1];
+  return {
+    ...(prev
+      ? { previous: { title: prev.number ? `RFC-${prev.number} ${prev.title}` : prev.title, href: prev.href } }
+      : {}),
+    ...(next
+      ? { next: { title: next.number ? `RFC-${next.number} ${next.title}` : next.title, href: next.href } }
+      : {}),
+  };
 }

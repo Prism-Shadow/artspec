@@ -46,6 +46,32 @@ function slugifyHeading(text: string): string {
     .replace(/\s+/g, "-");
 }
 
+export interface TocHeading {
+  depth: number;
+  slug: string;
+  text: string;
+}
+
+/** Extract `##` and `###` headings with anchor slugs matching `renderRfcMarkdown`. */
+export function extractTocHeadings(raw: string): TocHeading[] {
+  const cleaned = raw.replace(/\r\n/g, "\n").replace(/<!--[\s\S]*?-->/g, "");
+  const out: TocHeading[] = [];
+  let inFence = false;
+  for (const line of cleaned.split("\n")) {
+    const t = line.trim();
+    if (/^```/.test(t)) {
+      inFence = !inFence;
+      continue;
+    }
+    if (inFence) continue;
+    const m = /^(#{2,3})\s+(.+)$/.exec(t);
+    if (!m) continue;
+    const text = m[2]!.trim().replace(/\*\*([^*]+)\*\*/g, "$1").replace(/`([^`]+)`/g, "$1");
+    out.push({ depth: m[1]!.length, slug: slugifyHeading(m[2]!.trim()), text });
+  }
+  return out;
+}
+
 /**
  * Render an RFC Markdown document to HTML, stripping HTML comments, the leading H1
  * (rendered separately in the page header), and top-level sibling language switcher link.

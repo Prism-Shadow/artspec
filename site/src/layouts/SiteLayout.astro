@@ -35,8 +35,8 @@ const { title, lang = "en", showHeader = true, active } = Astro.props;
   <body class="min-h-screen antialiased">
     {
       showHeader && (
-        <header class="border-b border-current/10">
-          <div class="mx-auto flex max-w-5xl items-center justify-between px-6 py-5 text-[11px] font-mono uppercase tracking-[0.22em] sm:px-10">
+        <header class="sticky top-0 z-30 border-b border-current/10 backdrop-blur-md" style="background: color-mix(in srgb, var(--bg) 88%, transparent);">
+          <div class="mx-auto flex max-w-7xl items-center justify-between px-6 py-4 text-[11px] font-mono uppercase tracking-[0.20em] sm:px-8">
             <a href={withBase("")} class="flex items-center gap-2.5 opacity-80 transition-opacity hover:opacity-100">
               <svg width="20" height="18" viewBox="0 0 28 24" fill="none" aria-hidden="true">
                 <path d="M1 12 C7 12, 10 4, 17 4 C22 4, 24 7, 27 9" stroke="currentColor" stroke-width="0.95" stroke-opacity="0.78" stroke-linecap="round" />

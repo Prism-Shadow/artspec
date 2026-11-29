@@ -1,23 +1,52 @@
 ---
 import SiteLayout from "../../layouts/SiteLayout.astro";
 import RfcIndex from "@artspec/ui-astro/RfcIndex.astro";
-import { buildSiteRfcTree, loadSiteRfcs } from "../../lib/rfcs";
+import RfcShell from "@artspec/ui-astro/RfcShell.astro";
+import {
+  buildRfcSidebar,
+  buildSiteRfcTree,
+  loadRfcReadme,
+  loadSiteRfcs,
+  pagerForRfc,
+  withBase,
+} from "../../lib/rfcs";
+import { extractTocHeadings, renderRfcMarkdown } from "../../lib/markdown";
 
 const docs = loadSiteRfcs();
 const tree = buildSiteRfcTree(docs, "en");
+const sidebarItems = buildRfcSidebar(docs, "en", "index");
+const pager = pagerForRfc(sidebarItems, "index");
+const readmeRaw = loadRfcReadme();
+const readmeHtml = renderRfcMarkdown(readmeRaw);
+const splitIdx = readmeHtml.search(/<h2[\s>]/i);
+const introHtml = splitIdx >= 0 ? readmeHtml.slice(0, splitIdx) : readmeHtml;
+const tailHtml = splitIdx >= 0 ? readmeHtml.slice(splitIdx) : "";
+const tocHeadings = [
+  { depth: 2, slug: "all-rfcs", text: "All RFCs" },
+  ...extractTocHeadings(readmeRaw),
+];
 ---
 
 <SiteLayout title="RFCs — ArtificialSpectrum (artspec)" active="rfcs">
-  <main class="mx-auto max-w-4xl space-y-10 px-6 py-14 sm:px-10">
-    <div class="space-y-2 border-b border-current/10 pb-6">
-      <div class="font-mono text-[11px] uppercase tracking-[0.20em] opacity-45">Specifications</div>
-      <h1 class="text-3xl font-light tracking-tight">RFCs</h1>
-      <p class="max-w-2xl text-sm font-light leading-relaxed opacity-65">
-        Design contracts governing <code class="font-mono">artspec</code>. Version numbers are extracted from
-        <code class="font-mono">## Changes</code> and related PRs are computed automatically from labeled pull requests.
-      </p>
+  <RfcShell
+    title="RFCs"
+    description="Design contracts governing ArtificialSpectrum (artspec) — versioned via SemVer ## Changes with automatically computed PR metadata."
+    sourcePath="rfcs/README.md"
+    editHref="https://github.com/Prism-Shadow/artspec/blob/main/rfcs/README.md"
+    markdownHref={withBase("rfcs/index.md")}
+    sidebarTitle="RFCs"
+    sidebarItems={sidebarItems}
+    mobileLabel="Overview"
+    tocHeadings={tocHeadings}
+    previous={pager.previous}
+    next={pager.next}
+  >
+    {introHtml.trim() && <div class="artspec-prose mt-6" set:html={introHtml} />}
+
+    <div class="mt-8" id="all-rfcs">
+      <RfcIndex tree={tree} heading="All RFCs" />
     </div>
 
-    <RfcIndex tree={tree} heading="" />
-  </main>
+    {tailHtml.trim() && <div class="artspec-prose mt-8" set:html={tailHtml} />}
+  </RfcShell>
 </SiteLayout>

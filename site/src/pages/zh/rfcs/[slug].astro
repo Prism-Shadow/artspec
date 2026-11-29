@@ -1,8 +1,15 @@
 ---
 import SiteLayout from "../../../layouts/SiteLayout.astro";
-import RfcMeta from "@artspec/ui-astro/RfcMeta.astro";
-import { loadSiteRfcs, withBase, type SiteRfcDoc } from "../../../lib/rfcs";
-import { renderRfcMarkdown } from "../../../lib/markdown";
+import RfcShell from "@artspec/ui-astro/RfcShell.astro";
+import {
+  buildRfcSidebar,
+  loadSiteRfcs,
+  pagerForRfc,
+  shortRfcNumber,
+  withBase,
+  type SiteRfcDoc,
+} from "../../../lib/rfcs";
+import { extractTocHeadings, renderRfcMarkdown } from "../../../lib/markdown";
 
 export function getStaticPaths() {
   return loadSiteRfcs()
@@ -18,39 +25,42 @@ interface Props {
 }
 
 const { doc } = Astro.props;
-const html = renderRfcMarkdown(doc.rawZh ?? doc.rawEn);
+const allDocs = loadSiteRfcs();
+const sidebarItems = buildRfcSidebar(allDocs, "zh", doc.id);
+const pager = pagerForRfc(sidebarItems, doc.id);
+const raw = doc.rawZh ?? doc.rawEn;
 const title = doc.titleZh ?? doc.titleEn;
+const html = renderRfcMarkdown(raw);
+const tocHeadings = extractTocHeadings(raw);
 ---
 
 <SiteLayout title={`${doc.number} ${title} — ArtificialSpectrum`} lang="zh" active="rfcs">
-  <main class="mx-auto max-w-4xl px-6 py-12 sm:px-10">
-    <div class="mb-6 flex flex-wrap items-center justify-between gap-3 font-mono text-xs opacity-60">
-      <div class="flex items-center gap-2">
-        <a href={withBase("rfcs/")} class="hover:opacity-100">← RFCs</a>
-        <span class="opacity-40">/</span>
-        <span>{doc.number}</span>
-      </div>
-      <div class="flex items-center gap-4">
-        <a href={withBase(`rfcs/${doc.slug}/`)} class="underline underline-offset-4 hover:opacity-100">
-          English
-        </a>
-        <a href={doc.githubUrlZh ?? doc.githubUrlEn} target="_blank" rel="noopener noreferrer" class="hover:opacity-100">
-          GitHub ↗
-        </a>
-      </div>
-    </div>
-
-    <header class="space-y-5 border-b border-current/12 pb-8">
-      <div class="space-y-2">
-        <div class="font-mono text-xs uppercase tracking-[0.18em] fn-hl">{doc.number}</div>
-        <h1 class="text-3xl font-medium tracking-tight sm:text-4xl">{title}</h1>
-      </div>
-      <RfcMeta
-        meta={doc.meta}
-        labels={{ version: "版本", updated: "更新日期", prs: "关联 PR", noPrs: "—" }}
-      />
-    </header>
-
-    <article class="artspec-prose pt-8" set:html={html} />
-  </main>
+  <RfcShell
+    title={`${doc.number} ${title}`}
+    sourcePath={`rfcs/${doc.fileNameZh ?? doc.fileNameEn}`}
+    editHref={doc.githubUrlZh ?? doc.githubUrlEn}
+    markdownHref={withBase(`zh/rfcs/${doc.slug}.md`)}
+    altLangHref={withBase(`rfcs/${doc.slug}/`)}
+    altLangLabel="English"
+    meta={doc.meta}
+    sidebarTitle="RFCs"
+    sidebarItems={sidebarItems}
+    mobileLabel={`${shortRfcNumber(doc.number)} ${title}`}
+    tocHeadings={tocHeadings}
+    previous={pager.previous}
+    next={pager.next}
+    labels={{
+      onThisPage: "本页目录",
+      copyMarkdown: "复制 Markdown",
+      copied: "已复制",
+      copyFailed: "复制失败",
+      previous: "上一篇",
+      next: "下一篇",
+      editOnGithub: "在 GitHub 上编辑此页",
+      viewMarkdown: "查看 Markdown 原文",
+      meta: { version: "版本", updated: "更新日期", prs: "关联 PR", noPrs: "—" },
+    }}
+  >
+    <div class="artspec-prose mt-6" set:html={html} />
+  </RfcShell>
 </SiteLayout>

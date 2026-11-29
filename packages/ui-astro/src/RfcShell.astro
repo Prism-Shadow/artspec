@@ -1,0 +1,352 @@
+---
+import type { RfcMeta } from "artspec";
+import RfcMetaBar from "./RfcMeta.astro";
+
+export interface RfcSidebarItem {
+  id: string;
+  number?: string;
+  title: string;
+  href: string;
+  active?: boolean;
+}
+
+export interface RfcTocHeading {
+  depth: number;
+  slug: string;
+  text: string;
+}
+
+export interface Props {
+  title: string;
+  description?: string;
+  sourcePath?: string;
+  editHref?: string;
+  markdownHref?: string;
+  altLangHref?: string;
+  altLangLabel?: string;
+  meta?: RfcMeta;
+  sidebarTitle?: string;
+  sidebarItems: readonly RfcSidebarItem[];
+  mobileLabel?: string;
+  tocHeadings?: readonly RfcTocHeading[];
+  previous?: { title: string; href: string };
+  next?: { title: string; href: string };
+  labels?: {
+    onThisPage?: string;
+    copyMarkdown?: string;
+    copied?: string;
+    copyFailed?: string;
+    previous?: string;
+    next?: string;
+    editOnGithub?: string;
+    viewMarkdown?: string;
+    meta?: {
+      version?: string;
+      updated?: string;
+      prs?: string;
+      noPrs?: string;
+    };
+  };
+}
+
+const {
+  title,
+  description,
+  sourcePath,
+  editHref,
+  markdownHref,
+  altLangHref,
+  altLangLabel,
+  meta,
+  sidebarTitle = "RFCs",
+  sidebarItems,
+  mobileLabel,
+  tocHeadings = [],
+  previous,
+  next,
+  labels = {},
+} = Astro.props;
+
+const lOnThisPage = labels.onThisPage ?? "On this page";
+const lCopy = labels.copyMarkdown ?? "Copy Markdown";
+const lCopied = labels.copied ?? "Copied";
+const lFailed = labels.copyFailed ?? "Copy failed";
+const lPrev = labels.previous ?? "Previous";
+const lNext = labels.next ?? "Next";
+const lEdit = labels.editOnGithub ?? "Edit this page on GitHub";
+const lViewMd = labels.viewMarkdown ?? "View as Markdown";
+---
+
+<div class="mx-auto grid max-w-7xl lg:grid-cols-[15rem_minmax(0,1fr)] xl:grid-cols-[15rem_minmax(0,1fr)_14rem]">
+  <!-- Left sticky RFC rail (desktop) -->
+  <aside class="hidden border-r border-current/10 lg:block">
+    <nav
+      class="sticky top-14 max-h-[calc(100vh-3.5rem)] overflow-y-auto px-6 py-8 text-sm"
+      aria-label={sidebarTitle}
+    >
+      <div class="mb-6">
+        <p class="mb-2 text-[13px] font-semibold tracking-tight">{sidebarTitle}</p>
+        <ul class="space-y-0.5 border-l border-current/12">
+          {
+            sidebarItems.map((item) => (
+              <li>
+                <a
+                  href={item.href}
+                  aria-current={item.active ? "page" : undefined}
+                  class:list={[
+                    "-ml-px block border-l py-1 pl-3 transition-colors",
+                    item.active
+                      ? "border-[var(--tn-fn,#477dfb)] font-medium text-[var(--tn-fn,#477dfb)]"
+                      : "border-transparent opacity-65 hover:border-current/40 hover:opacity-100",
+                  ]}
+                >
+                  {item.number ? (
+                    <span class="flex items-baseline gap-2">
+                      <span class="font-mono shrink-0 text-xs opacity-60">{item.number}</span>
+                      <span class="truncate">{item.title}</span>
+                    </span>
+                  ) : (
+                    item.title
+                  )}
+                </a>
+              </li>
+            ))
+          }
+        </ul>
+      </div>
+    </nav>
+  </aside>
+
+  <!-- Main RFC document column -->
+  <div class="min-w-0 px-5 py-10 sm:px-8 lg:px-10">
+    <!-- Mobile collapsible rail -->
+    <div class="mb-6 lg:hidden">
+      <details class="rounded-lg border border-current/12 text-sm">
+        <summary class="cursor-pointer px-3.5 py-2 font-medium">
+          {sidebarTitle}: {mobileLabel ?? title}
+        </summary>
+        <ul class="border-t border-current/10 px-3.5 py-2 space-y-1">
+          {
+            sidebarItems.map((item) => (
+              <li>
+                <a
+                  href={item.href}
+                  aria-current={item.active ? "page" : undefined}
+                  class:list={[
+                    "block py-1",
+                    item.active ? "font-medium text-[var(--tn-fn,#477dfb)]" : "opacity-70 hover:opacity-100",
+                  ]}
+                >
+                  {item.number ? (
+                    <span class="flex items-baseline gap-2">
+                      <span class="font-mono shrink-0 text-xs opacity-60">{item.number}</span>
+                      <span>{item.title}</span>
+                    </span>
+                  ) : (
+                    item.title
+                  )}
+                </a>
+              </li>
+            ))
+          }
+        </ul>
+      </details>
+    </div>
+
+    <article class="w-full max-w-3xl">
+      <header>
+        <div class="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
+          <h1 class="text-3xl font-semibold tracking-tight text-balance">{title}</h1>
+          <div class="mt-1 flex shrink-0 items-center gap-2">
+            {
+              altLangHref && altLangLabel && (
+                <a
+                  href={altLangHref}
+                  class="inline-flex h-8 items-center rounded-lg border border-current/15 px-2.5 font-mono text-xs opacity-75 transition-all hover:bg-current/5 hover:opacity-100"
+                >
+                  {altLangLabel}
+                </a>
+              )
+            }
+            {
+              markdownHref && (
+                <button
+                  type="button"
+                  data-artspec-copy-markdown={markdownHref}
+                  data-copied={lCopied}
+                  data-failed={lFailed}
+                  class="inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-current/15 px-2.5 text-xs font-medium opacity-75 transition-all hover:bg-current/5 hover:opacity-100"
+                >
+                  <svg
+                    viewBox="0 0 24 24"
+                    class="h-3.5 w-3.5"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    aria-hidden="true"
+                  >
+                    <rect x="8" y="8" width="14" height="14" rx="2" />
+                    <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
+                  </svg>
+                  <span>{lCopy}</span>
+                </button>
+              )
+            }
+          </div>
+        </div>
+
+        {description && <p class="mt-3 text-[15px] leading-relaxed opacity-65">{description}</p>}
+        {sourcePath && <p class="font-mono mt-2 text-xs opacity-45">{sourcePath}</p>}
+        {
+          meta && (
+            <div class="mt-4">
+              <RfcMetaBar meta={meta} labels={labels.meta} />
+            </div>
+          )
+        }
+      </header>
+
+      <slot />
+
+      {
+        (previous || next) && (
+          <div class="mt-10 grid gap-3 border-t border-current/10 pt-6 sm:grid-cols-2">
+            {previous ? (
+              <a
+                href={previous.href}
+                class="group flex flex-col gap-1 rounded-lg border border-current/12 p-4 transition-colors hover:border-current/30"
+              >
+                <span class="text-xs opacity-55">{lPrev}</span>
+                <span class="text-sm font-medium group-hover:text-[var(--tn-fn,#477dfb)]">
+                  {previous.title}
+                </span>
+              </a>
+            ) : (
+              <span />
+            )}
+            {next && (
+              <a
+                href={next.href}
+                class="group flex flex-col gap-1 rounded-lg border border-current/12 p-4 transition-colors hover:border-current/30 sm:items-end sm:text-right"
+              >
+                <span class="text-xs opacity-55">{lNext}</span>
+                <span class="text-sm font-medium group-hover:text-[var(--tn-fn,#477dfb)]">
+                  {next.title}
+                </span>
+              </a>
+            )}
+          </div>
+        )
+      }
+
+      {
+        (editHref || markdownHref) && (
+          <p class="mt-6 flex flex-wrap gap-x-4 font-mono text-xs opacity-45">
+            {editHref && (
+              <a
+                href={editHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                class="transition-opacity hover:opacity-100"
+              >
+                {lEdit}
+              </a>
+            )}
+            {markdownHref && (
+              <a href={markdownHref} class="transition-opacity hover:opacity-100">
+                {lViewMd}
+              </a>
+            )}
+          </p>
+        )
+      }
+    </article>
+  </div>
+
+  <!-- Right sticky "On this page" TOC -->
+  <aside class="hidden xl:block">
+    {
+      tocHeadings.length > 0 && (
+        <nav
+          class="sticky top-20 max-h-[calc(100vh-6rem)] overflow-y-auto py-10 pr-6"
+          aria-label={lOnThisPage}
+        >
+          <p class="text-[13px] font-semibold tracking-tight">{lOnThisPage}</p>
+          <ul class="mt-3 space-y-1 border-l border-current/12 text-sm" data-artspec-toc>
+            {tocHeadings.map((heading) => (
+              <li>
+                <a
+                  href={`#${heading.slug}`}
+                  class:list={[
+                    "-ml-px block border-l border-transparent py-0.5 opacity-60 transition-colors hover:border-current/40 hover:opacity-100 aria-[current]:border-[var(--tn-fn,#477dfb)] aria-[current]:font-medium aria-[current]:text-[var(--tn-fn,#477dfb)] aria-[current]:opacity-100",
+                    heading.depth === 3 ? "pl-6 text-[13px]" : "pl-3",
+                  ]}
+                >
+                  {heading.text}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      )
+    }
+  </aside>
+</div>
+
+<script>
+  const toc = document.querySelector<HTMLElement>("[data-artspec-toc]");
+  if (toc) {
+    const links = [...toc.querySelectorAll<HTMLAnchorElement>("a[href^='#']")];
+    const headings = links
+      .map((link) => document.getElementById(decodeURIComponent(link.hash.slice(1))))
+      .filter((heading): heading is HTMLElement => heading !== null);
+    let current: HTMLAnchorElement | undefined;
+    const update = () => {
+      const line = 96;
+      let index = headings.length - 1;
+      const atEnd = window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 2;
+      while (!atEnd && index >= 0 && headings[index]!.getBoundingClientRect().top > line) index -= 1;
+      const link = links[Math.max(index, 0)];
+      if (!link || link === current) return;
+      current?.removeAttribute("aria-current");
+      link.setAttribute("aria-current", "location");
+      current = link;
+    };
+    let ticking = false;
+    const onScroll = () => {
+      if (ticking) return;
+      ticking = true;
+      requestAnimationFrame(() => {
+        ticking = false;
+        update();
+      });
+    };
+    addEventListener("scroll", onScroll, { passive: true });
+    addEventListener("resize", onScroll);
+    update();
+  }
+
+  const copyBtn = document.querySelector<HTMLButtonElement>("[data-artspec-copy-markdown]");
+  if (copyBtn) {
+    const label = copyBtn.querySelector("span")!;
+    const idle = label.textContent;
+    let reset: number | undefined;
+    const say = (text: string) => {
+      label.textContent = text;
+      window.clearTimeout(reset);
+      reset = window.setTimeout(() => (label.textContent = idle), 2000);
+    };
+    copyBtn.addEventListener("click", async () => {
+      try {
+        const res = await fetch(copyBtn.dataset.artspecCopyMarkdown!);
+        if (!res.ok) throw new Error(String(res.status));
+        await navigator.clipboard.writeText(await res.text());
+        say(copyBtn.dataset.copied!);
+      } catch {
+        say(copyBtn.dataset.failed!);
+      }
+    });
+  }
+</script>

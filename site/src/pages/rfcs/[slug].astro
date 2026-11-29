@@ -1,8 +1,15 @@
 ---
 import SiteLayout from "../../layouts/SiteLayout.astro";
-import RfcMeta from "@artspec/ui-astro/RfcMeta.astro";
-import { loadSiteRfcs, withBase, type SiteRfcDoc } from "../../lib/rfcs";
-import { renderRfcMarkdown } from "../../lib/markdown";
+import RfcShell from "@artspec/ui-astro/RfcShell.astro";
+import {
+  buildRfcSidebar,
+  loadSiteRfcs,
+  pagerForRfc,
+  shortRfcNumber,
+  withBase,
+  type SiteRfcDoc,
+} from "../../lib/rfcs";
+import { extractTocHeadings, renderRfcMarkdown } from "../../lib/markdown";
 
 export function getStaticPaths() {
   return loadSiteRfcs().map((doc) => ({
@@ -16,39 +23,29 @@ interface Props {
 }
 
 const { doc } = Astro.props;
+const allDocs = loadSiteRfcs();
+const sidebarItems = buildRfcSidebar(allDocs, "en", doc.id);
+const pager = pagerForRfc(sidebarItems, doc.id);
 const html = renderRfcMarkdown(doc.rawEn);
+const tocHeadings = extractTocHeadings(doc.rawEn);
 ---
 
 <SiteLayout title={`${doc.number} ${doc.titleEn} — ArtificialSpectrum`} active="rfcs">
-  <main class="mx-auto max-w-4xl px-6 py-12 sm:px-10">
-    <div class="mb-6 flex flex-wrap items-center justify-between gap-3 font-mono text-xs opacity-60">
-      <div class="flex items-center gap-2">
-        <a href={withBase("rfcs/")} class="hover:opacity-100">← RFCs</a>
-        <span class="opacity-40">/</span>
-        <span>{doc.number}</span>
-      </div>
-      <div class="flex items-center gap-4">
-        {
-          doc.rawZh && (
-            <a href={withBase(`zh/rfcs/${doc.slug}/`)} class="underline underline-offset-4 hover:opacity-100">
-              中文版
-            </a>
-          )
-        }
-        <a href={doc.githubUrlEn} target="_blank" rel="noopener noreferrer" class="hover:opacity-100">
-          GitHub ↗
-        </a>
-      </div>
-    </div>
-
-    <header class="space-y-5 border-b border-current/12 pb-8">
-      <div class="space-y-2">
-        <div class="font-mono text-xs uppercase tracking-[0.18em] fn-hl">{doc.number}</div>
-        <h1 class="text-3xl font-medium tracking-tight sm:text-4xl">{doc.titleEn}</h1>
-      </div>
-      <RfcMeta meta={doc.meta} />
-    </header>
-
-    <article class="artspec-prose pt-8" set:html={html} />
-  </main>
+  <RfcShell
+    title={`${doc.number} ${doc.titleEn}`}
+    sourcePath={`rfcs/${doc.fileNameEn}`}
+    editHref={doc.githubUrlEn}
+    markdownHref={withBase(`rfcs/${doc.slug}.md`)}
+    altLangHref={doc.rawZh ? withBase(`zh/rfcs/${doc.slug}/`) : undefined}
+    altLangLabel={doc.rawZh ? "中文版" : undefined}
+    meta={doc.meta}
+    sidebarTitle="RFCs"
+    sidebarItems={sidebarItems}
+    mobileLabel={`${shortRfcNumber(doc.number)} ${doc.titleEn}`}
+    tocHeadings={tocHeadings}
+    previous={pager.previous}
+    next={pager.next}
+  >
+    <div class="artspec-prose mt-6" set:html={html} />
+  </RfcShell>
 </SiteLayout>

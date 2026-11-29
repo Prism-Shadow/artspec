@@ -35,7 +35,8 @@ jobs:
           if [ -f "packages/artspec/dist/cli.js" ]; then
             node packages/artspec/dist/cli.js check-rfcs --base "origin/${BASE_REF}"
           elif [ -f "packages/artspec/package.json" ]; then
-            pnpm --filter artspec build
+            npx --yes pnpm@10 install --frozen-lockfile
+            npx --yes pnpm@10 --filter artspec build
             node packages/artspec/dist/cli.js check-rfcs --base "origin/${BASE_REF}"
           else
             npx --yes artspec check-rfcs --base "origin/${BASE_REF}"
