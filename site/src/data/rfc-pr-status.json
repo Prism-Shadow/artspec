@@ -1,5 +1,5 @@
 {
-  "updatedAt": "2026-11-29T16:37:58.464Z",
+  "updatedAt": "2026-11-29T17:08:55.250Z",
   "prs": [
     {
       "number": 1,
@@ -18,6 +18,46 @@
           "title": "RFC-0001 ArtificialSpectrum Configuration and Surface Contract",
           "titleZh": "RFC-0001 ArtificialSpectrum 配置与表面协议",
           "version": "v1.1.0"
+        }
+      ]
+    },
+    {
+      "number": 2,
+      "title": "docs(rfc): add RFC-0002 Zero-Conflict Agentic Changelog",
+      "url": "https://github.com/Prism-Shadow/artspec/pull/2",
+      "status": "merged",
+      "baseRefName": "main",
+      "headRefOid": "2bfb18d6bb5f12ef7d82dd85d50e1e93fd89c7fd",
+      "createdAt": "2026-11-29T17:07:09Z",
+      "mergedAt": "2026-11-29T17:07:14Z",
+      "closedAt": "2026-11-29T17:07:14Z",
+      "rfcs": [
+        {
+          "id": "RFC-0002-zero-conflict-changelog",
+          "number": "RFC-0002",
+          "title": "RFC-0002 Zero-Conflict Agentic Changelog",
+          "titleZh": "RFC-0002 零冲突 Agentic Changelog",
+          "version": "v1.0.0"
+        }
+      ]
+    },
+    {
+      "number": 3,
+      "title": "docs(rfc): add RFC-0003 Why RFCs: Core Concepts and Software Invariants",
+      "url": "https://github.com/Prism-Shadow/artspec/pull/3",
+      "status": "merged",
+      "baseRefName": "main",
+      "headRefOid": "bd91b121f847b5468ec5561612743fc9ae5c3241",
+      "createdAt": "2026-11-29T17:08:01Z",
+      "mergedAt": "2026-11-29T17:08:06Z",
+      "closedAt": "2026-11-29T17:08:06Z",
+      "rfcs": [
+        {
+          "id": "RFC-0003-invariants-and-rfcs",
+          "number": "RFC-0003",
+          "title": "RFC-0003 Why RFCs: Core Concepts and Software Invariants",
+          "titleZh": "RFC-0003 为什么需要 RFC：核心概念与软件不变量",
+          "version": "v1.0.0"
         }
       ]
     }
