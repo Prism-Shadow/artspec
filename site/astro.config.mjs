@@ -13,7 +13,11 @@ export default defineConfig({
   vite: {
     plugins: [
       tailwindcss(),
-      artspecRfcPlugin({ rootDir, offline: process.env.ARTSPEC_REFRESH !== "1" }),
+      artspecRfcPlugin({
+        rootDir,
+        offline: process.env.ARTSPEC_OFFLINE === "1",
+        force: process.env.ARTSPEC_REFRESH === "1",
+      }),
       artspecChangelogPlugin({ rootDir }),
     ],
   },

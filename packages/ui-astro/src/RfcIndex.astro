@@ -4,74 +4,912 @@ import { countRfcTreeEntries, type RfcStatus, type RfcTreeNode } from "artspec";
 export interface Props {
   tree: readonly RfcTreeNode[];
   heading?: string;
+  labels?: {
+    expandAll?: string;
+    collapseAll?: string;
+  };
+  storageKey?: string;
 }
 
-const { tree, heading = "RFCs" } = Astro.props;
+const {
+  tree,
+  heading = "RFCs",
+  labels = {},
+  storageKey = "artspec-rfc-tree-collapsed-v1",
+} = Astro.props;
 
-function dotTone(status?: RfcStatus): string {
-  if (status === "merged") return "bg-purple-500";
-  if (status === "open") return "bg-emerald-500";
-  if (status === "closed") return "bg-rose-500";
-  return "bg-current opacity-40";
+const lExpandAll = labels.expandAll ?? "Expand all";
+const lCollapseAll = labels.collapseAll ?? "Collapse all";
+
+interface FlatRow {
+  rowIndex: number;
+  parentRowIndex: number | null;
+  childRowIndices: number[];
+  node: RfcTreeNode;
+  depth: number;
+  hasChildren: boolean;
+  descendantCount: number;
+  hiddenChildCount: number;
 }
+
+function flatten(roots: readonly RfcTreeNode[]): FlatRow[] {
+  const rows: FlatRow[] = [];
+  const visit = (node: RfcTreeNode, depth: number, parentRowIndex: number | null): number => {
+    const children = node.children ?? [];
+    const hasChildren = children.length > 0;
+    const rowIndex = rows.length;
+    const childRowIndices: number[] = [];
+    rows.push({
+      rowIndex,
+      parentRowIndex,
+      childRowIndices,
+      node,
+      depth,
+      hasChildren,
+      descendantCount: hasChildren ? countRfcTreeEntries(node) : 0,
+      hiddenChildCount: children.length,
+    });
+    for (const child of children) {
+      childRowIndices.push(visit(child, depth + 1, rowIndex));
+    }
+    return rowIndex;
+  };
+  for (const root of roots) visit(root, 0, null);
+  return rows;
+}
+
+const rows = flatten(tree);
+const CELL = 24;
+const PAD_L = 12;
+const ROW_H = 34;
+const MID = ROW_H / 2;
+const R = 13;
+const xOf = (c: number) => c * CELL + PAD_L;
+const yOf = (idx: number) => idx * ROW_H + MID;
+const maxDepth = rows.reduce((m, r) => Math.max(m, r.depth), 0);
+const svgWidth = (maxDepth + 1) * CELL + 16;
+const totalHeight = rows.length * ROW_H;
+const rootRows = rows.filter((r) => r.depth === 0);
+const firstRootY = rootRows.length > 0 ? yOf(rootRows[0]!.rowIndex) : MID;
+const lastRootRow = rootRows[rootRows.length - 1];
+const lastTrunkY =
+  lastRootRow && lastRootRow.childRowIndices.length > 0
+    ? Math.max(
+        firstRootY,
+        yOf(lastRootRow.childRowIndices[lastRootRow.childRowIndices.length - 1]!) - R,
+      )
+    : lastRootRow
+      ? yOf(lastRootRow.rowIndex)
+      : firstRootY;
+
+function statusColor(status: RfcStatus): string {
+  switch (status) {
+    case "merged":
+      return "text-violet-500";
+    case "open":
+      return "text-emerald-500";
+    case "closed":
+      return "text-rose-500";
+    default:
+      return "opacity-55";
+  }
+}
+
+const treePayload = JSON.stringify({ tree, storageKey });
 ---
 
-<section class="artspec-rfc-index space-y-6">
-  {heading && <h2 class="text-lg font-medium tracking-tight">{heading}</h2>}
-  <div class="space-y-6">
-    {
-      tree.map((group) => (
-        <div class="space-y-2">
-          <div class="flex items-center gap-2 border-b border-current/12 pb-1.5 text-xs font-mono uppercase tracking-[0.16em] opacity-60">
-            <span>{group.label ?? group.key}</span>
-            <span class="tabular-nums opacity-60">{countRfcTreeEntries(group)}</span>
-          </div>
-          <ul class="divide-y divide-current/8">
-            {(group.children ?? []).map((node) => {
-              const entry = node.entry;
-              if (!entry) return null;
-              return (
-                <li class="py-2.5">
-                  <div class="flex flex-wrap items-baseline justify-between gap-2">
+<section class="artspec-rfc-index" data-artspec-rfc-tree-root>
+  <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+    {heading ? <h2 class="text-lg font-medium tracking-tight">{heading}</h2> : <div />}
+    <div class="inline-flex items-center gap-3 font-mono text-[11px]">
+      <button
+        type="button"
+        data-rfc-expand-all
+        disabled
+        class="cursor-pointer opacity-55 transition-opacity hover:opacity-100 disabled:cursor-default disabled:opacity-25"
+      >
+        {lExpandAll}
+      </button>
+      <button
+        type="button"
+        data-rfc-collapse-all
+        class="cursor-pointer opacity-55 transition-opacity hover:opacity-100 disabled:cursor-default disabled:opacity-25"
+      >
+        {lCollapseAll}
+      </button>
+    </div>
+  </div>
+
+  <div class="relative select-none" data-rfc-tree-canvas aria-label={heading || "RFCs"}>
+    <svg
+      aria-hidden="true"
+      width={svgWidth}
+      height={totalHeight}
+      fill="none"
+      data-rfc-tree-svg
+      class="pointer-events-none absolute top-0 left-0 z-10 overflow-visible"
+    >
+      {
+        rootRows.length > 0 && lastTrunkY > firstRootY && (
+          <line
+            x1={xOf(0)}
+            y1={firstRootY}
+            x2={xOf(0)}
+            y2={lastTrunkY}
+            stroke="currentColor"
+            stroke-opacity="0.22"
+            stroke-width={1.75}
+            stroke-linecap="round"
+          />
+        )
+      }
+
+      {
+        rows.map((parent) =>
+          parent.childRowIndices.map((childIdx, idx) => {
+            const xp = xOf(parent.depth);
+            const yp = yOf(parent.rowIndex);
+            const xc = xOf(parent.depth + 1);
+            const ym = yOf(childIdx);
+            const isLast = idx === parent.childRowIndices.length - 1;
+            const yFork = Math.max(yp, ym - R);
+            const d =
+              isLast && parent.depth > 0
+                ? `M ${xp} ${yp} L ${xp} ${yFork} C ${xp} ${ym - 4.5}, ${xp + 4.5} ${ym}, ${xp + R} ${ym} H ${xc}`
+                : `M ${xp} ${yFork} C ${xp} ${ym - 4.5}, ${xp + 4.5} ${ym}, ${xp + R} ${ym} H ${xc}`;
+            return (
+              <path
+                d={d}
+                stroke="currentColor"
+                stroke-opacity="0.22"
+                stroke-width={1.75}
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              />
+            );
+          }),
+        )
+      }
+
+      {
+        rows.map((row) => (
+          <circle
+            cx={xOf(row.depth)}
+            cy={yOf(row.rowIndex)}
+            r={row.depth === 0 ? 6.75 : 6.25}
+            style="fill: var(--bg, #ffffff);"
+          />
+        ))
+      }
+
+      {
+        rows.map((row) => {
+          const cx = xOf(row.depth);
+          const cy = yOf(row.rowIndex);
+          const entry = row.node.entry;
+          const editionPr = row.node.editionPr;
+          if (row.depth === 0) {
+            return <circle cx={cx} cy={cy} r={4.5} fill="currentColor" fill-opacity="0.88" />;
+          }
+          if (!entry && !editionPr) {
+            return (
+              <circle
+                cx={cx}
+                cy={cy}
+                r={4}
+                stroke="currentColor"
+                stroke-opacity="0.55"
+                stroke-width={1.85}
+                style="fill: var(--bg, #ffffff);"
+              />
+            );
+          }
+          const status = editionPr ? editionPr.status : entry!.status;
+          if (status === "merged") {
+            return <circle cx={cx} cy={cy} r={4.15} class="fill-violet-500" />;
+          }
+          if (status === "open") {
+            return (
+              <circle
+                cx={cx}
+                cy={cy}
+                r={4}
+                stroke-width={1.85}
+                style="fill: var(--bg, #ffffff);"
+                class="stroke-emerald-500"
+              />
+            );
+          }
+          return (
+            <circle
+              cx={cx}
+              cy={cy}
+              r={4}
+              stroke="currentColor"
+              stroke-opacity="0.45"
+              stroke-width={1.75}
+              style="fill: var(--bg, #ffffff);"
+            />
+          );
+        })
+      }
+    </svg>
+
+    <ol class="relative" data-rfc-tree-list>
+      {
+        rows.map((row) => {
+          const cx = xOf(row.depth);
+          const contentLeft = (row.depth + 1) * CELL + 4;
+          const { node, depth, hasChildren, descendantCount } = row;
+          const entry = node.entry;
+          const editionPr = node.editionPr;
+          return (
+            <li
+              data-rfc-row-key={node.key}
+              style={`height: ${ROW_H}px; padding-left: ${contentLeft}px;`}
+              class="group/row relative flex items-center rounded-md pr-2 transition-colors duration-150 hover:bg-current/[0.045]"
+            >
+              {hasChildren && (
+                <button
+                  type="button"
+                  tabindex="-1"
+                  data-rfc-toggle={node.key}
+                  aria-expanded="true"
+                  style={`left: ${cx - 10}px; top: ${MID - 10}px;`}
+                  class="absolute z-20 h-5 w-5 cursor-pointer rounded-full focus:outline-none"
+                />
+              )}
+              <div class="flex min-w-0 flex-1 items-center justify-between gap-2 select-text">
+                <div class="flex min-w-0 items-center gap-2">
+                  {editionPr ? (
+                    <a
+                      href={editionPr.url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="group inline-flex min-w-0 items-center gap-1.5 text-xs"
+                    >
+                      <svg
+                        viewBox="0 0 16 16"
+                        width="14"
+                        height="14"
+                        fill="currentColor"
+                        class:list={["shrink-0", statusColor(editionPr.status)]}
+                        aria-hidden="true"
+                      >
+                        {editionPr.status === "draft" ? (
+                          <path d="M3.25 1A2.25 2.25 0 0 1 4 5.372v5.256a2.251 2.251 0 1 1-1.5 0V5.372A2.251 2.251 0 0 1 3.25 1Zm9.5 14a2.25 2.25 0 1 1 0-4.5 2.25 2.25 0 0 1 0 4.5ZM2.5 3.25a.75.75 0 1 0 1.5 0 .75.75 0 0 0-1.5 0ZM3.25 12a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm9.5 0a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5ZM14 7.5a1.25 1.25 0 1 1-2.5 0 1.25 1.25 0 0 1 2.5 0Zm0-4.25a1.25 1.25 0 1 1-2.5 0 1.25 1.25 0 0 1 2.5 0Z" />
+                        ) : (
+                          <path d="M1.5 3.25a2.25 2.25 0 1 1 3 2.122v5.256a2.251 2.251 0 1 1-1.5 0V5.372A2.251 2.251 0 0 1 1.5 3.25Zm5.677-.177L9.573.677A.25.25 0 0 1 10 .854V2.5h1A2.5 2.5 0 0 1 13.5 5v5.628a2.251 2.251 0 1 1-1.5 0V5a1 1 0 0 0-1-1h-1v1.646a.25.25 0 0 1-.427.177L7.177 3.427a.25.25 0 0 1 0-.354ZM3.75 2.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm0 9.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm8.25.75a.75.75 0 1 0 1.5 0 .75.75 0 0 0-1.5 0Z" />
+                        )}
+                      </svg>
+                      <span class="font-mono shrink-0 tabular-nums opacity-60 group-hover:opacity-100">
+                        #{editionPr.number}
+                      </span>
+                      <span class="truncate opacity-75 group-hover:opacity-100 group-hover:underline">
+                        {editionPr.title}
+                      </span>
+                    </a>
+                  ) : !entry ? (
+                    <button
+                      type="button"
+                      data-rfc-toggle={node.key}
+                      aria-expanded="true"
+                      class="inline-flex cursor-pointer items-center gap-2 text-left"
+                    >
+                      <span class={depth === 0 ? "text-sm font-semibold" : "text-sm font-medium opacity-80"}>
+                        {node.label}
+                      </span>
+                      <span class="font-mono rounded-full bg-current/10 px-1.5 py-0.5 text-[11px] leading-none tabular-nums opacity-65">
+                        {descendantCount}
+                      </span>
+                    </button>
+                  ) : (
                     <a
                       href={entry.href}
                       target={entry.external ? "_blank" : undefined}
                       rel={entry.external ? "noopener noreferrer" : undefined}
-                      class="group inline-flex min-w-0 items-center gap-2.5 text-sm"
+                      class="group inline-flex min-w-0 items-baseline gap-2 text-sm"
                     >
-                      <span class={`inline-block h-1.5 w-1.5 shrink-0 rounded-full ${dotTone(entry.status)}`} />
-                      <span class="font-mono text-xs opacity-55">{entry.number}</span>
-                      <span class="truncate font-normal group-hover:underline">{entry.title}</span>
+                      <span class="font-mono shrink-0 text-xs tabular-nums opacity-55 group-hover:opacity-100">
+                        {entry.number}
+                      </span>
+                      <span class="truncate font-medium group-hover:underline">
+                        {entry.title}
+                      </span>
                     </a>
-                    <div class="flex items-center gap-3 font-mono text-xs opacity-55 tabular-nums">
-                      {entry.version && <span>{entry.version}</span>}
-                      {entry.updatedAt && <span>{entry.updatedAt}</span>}
-                      {entry.prNumber && entry.prHref && (
-                        <a href={entry.prHref} target="_blank" rel="noopener noreferrer" class="hover:opacity-100">
-                          #{entry.prNumber}
-                        </a>
-                      )}
-                    </div>
-                  </div>
-                  {(node.children ?? []).length > 0 && (
-                    <ul class="mt-1.5 space-y-1 border-l border-current/15 pl-4">
-                      {(node.children ?? []).map((sub) =>
-                        sub.editionPr ? (
-                          <li class="text-xs font-mono opacity-65">
-                            <a href={sub.editionPr.url} target="_blank" rel="noopener noreferrer" class="hover:opacity-100">
-                              #{sub.editionPr.number} · {sub.editionPr.title}
-                            </a>
-                          </li>
-                        ) : null,
-                      )}
-                    </ul>
                   )}
-                </li>
-              );
-            })}
-          </ul>
-        </div>
-      ))
-    }
+                </div>
+
+                <div class="flex shrink-0 items-center gap-2">
+                  {entry?.version && (
+                    <span class="font-mono text-[11px] tabular-nums opacity-50">{entry.version}</span>
+                  )}
+                  {entry?.prNumber && entry.prHref && (
+                    <a
+                      href={entry.prHref}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      class="font-mono inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-xs tabular-nums opacity-65 transition-all hover:bg-current/10 hover:opacity-100"
+                    >
+                      <svg
+                        viewBox="0 0 16 16"
+                        width="14"
+                        height="14"
+                        fill="currentColor"
+                        class:list={["shrink-0", statusColor(entry.status)]}
+                        aria-hidden="true"
+                      >
+                        {entry.status === "merged" ? (
+                          <path d="M5.45 5.154A4.25 4.25 0 0 0 9.25 7.5h1.378a2.251 2.251 0 1 1 0 1.5H9.25A5.734 5.734 0 0 1 5 7.123v3.505a2.25 2.25 0 1 1-1.5 0V5.372a2.25 2.25 0 1 1 1.95-.218ZM4.25 13.5a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5Zm8.5-4.5a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5ZM5 3.25a.75.75 0 1 0 0 .005V3.25Z" />
+                        ) : entry.status === "draft" ? (
+                          <path d="M3.25 1A2.25 2.25 0 0 1 4 5.372v5.256a2.251 2.251 0 1 1-1.5 0V5.372A2.251 2.251 0 0 1 3.25 1Zm9.5 14a2.25 2.25 0 1 1 0-4.5 2.25 2.25 0 0 1 0 4.5ZM2.5 3.25a.75.75 0 1 0 1.5 0 .75.75 0 0 0-1.5 0ZM3.25 12a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm9.5 0a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5ZM14 7.5a1.25 1.25 0 1 1-2.5 0 1.25 1.25 0 0 1 2.5 0Zm0-4.25a1.25 1.25 0 1 1-2.5 0 1.25 1.25 0 0 1 2.5 0Z" />
+                        ) : (
+                          <path d="M1.5 3.25a2.25 2.25 0 1 1 3 2.122v5.256a2.251 2.251 0 1 1-1.5 0V5.372A2.251 2.251 0 0 1 1.5 3.25Zm5.677-.177L9.573.677A.25.25 0 0 1 10 .854V2.5h1A2.5 2.5 0 0 1 13.5 5v5.628a2.251 2.251 0 1 1-1.5 0V5a1 1 0 0 0-1-1h-1v1.646a.25.25 0 0 1-.427.177L7.177 3.427a.25.25 0 0 1 0-.354ZM3.75 2.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm0 9.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm8.25.75a.75.75 0 1 0 1.5 0 .75.75 0 0 0-1.5 0Z" />
+                        )}
+                      </svg>
+                      <span>#{entry.prNumber}</span>
+                    </a>
+                  )}
+                </div>
+              </div>
+            </li>
+          );
+        })
+      }
+    </ol>
   </div>
+
+  <script type="application/json" data-rfc-tree-data set:html={treePayload} />
 </section>
+
+<script>
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  const CELL = 24;
+  const PAD_L = 12;
+  const ROW_H = 34;
+  const MID = ROW_H / 2;
+  const R = 13;
+  const xOf = (c: number) => c * CELL + PAD_L;
+  const yOf = (idx: number) => idx * ROW_H + MID;
+
+  interface NodeEntry {
+    id: string;
+    number: string;
+    title: string;
+    href: string;
+    external: boolean;
+    status: string;
+    version?: string;
+    prNumber?: number;
+    prHref?: string;
+  }
+  interface EditionPr {
+    number: number;
+    title: string;
+    url: string;
+    status: string;
+    version?: string;
+  }
+  interface TreeNode {
+    key: string;
+    label?: string;
+    entry?: NodeEntry;
+    editionPr?: EditionPr;
+    children?: TreeNode[];
+  }
+  interface FlatRow {
+    rowIndex: number;
+    parentRowIndex: number | null;
+    childRowIndices: number[];
+    node: TreeNode;
+    depth: number;
+    hasChildren: boolean;
+    isCollapsed: boolean;
+    descendantCount: number;
+    hiddenChildCount: number;
+  }
+
+  function svgEl(tag: string, attrs: Record<string, string | number>) {
+    const el = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+    return el;
+  }
+
+  function countEntries(node: TreeNode): number {
+    let n = 0;
+    for (const child of node.children ?? []) {
+      if (child.entry) n += 1;
+      n += countEntries(child);
+    }
+    return n;
+  }
+
+  function collectCollapsibleKeys(nodes: TreeNode[]): string[] {
+    const out: string[] = [];
+    const visit = (list: TreeNode[]) => {
+      for (const n of list) {
+        if (n.children && n.children.length > 0) {
+          out.push(n.key);
+          visit(n.children);
+        }
+      }
+    };
+    visit(nodes);
+    return out;
+  }
+
+  function statusPath(status: string): string {
+    if (status === "merged") {
+      return "M5.45 5.154A4.25 4.25 0 0 0 9.25 7.5h1.378a2.251 2.251 0 1 1 0 1.5H9.25A5.734 5.734 0 0 1 5 7.123v3.505a2.25 2.25 0 1 1-1.5 0V5.372a2.25 2.25 0 1 1 1.95-.218ZM4.25 13.5a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5Zm8.5-4.5a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5ZM5 3.25a.75.75 0 1 0 0 .005V3.25Z";
+    }
+    if (status === "draft") {
+      return "M3.25 1A2.25 2.25 0 0 1 4 5.372v5.256a2.251 2.251 0 1 1-1.5 0V5.372A2.251 2.251 0 0 1 3.25 1Zm9.5 14a2.25 2.25 0 1 1 0-4.5 2.25 2.25 0 0 1 0 4.5ZM2.5 3.25a.75.75 0 1 0 1.5 0 .75.75 0 0 0-1.5 0ZM3.25 12a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm9.5 0a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5ZM14 7.5a1.25 1.25 0 1 1-2.5 0 1.25 1.25 0 0 1 2.5 0Zm0-4.25a1.25 1.25 0 1 1-2.5 0 1.25 1.25 0 0 1 2.5 0Z";
+    }
+    return "M1.5 3.25a2.25 2.25 0 1 1 3 2.122v5.256a2.251 2.251 0 1 1-1.5 0V5.372A2.251 2.251 0 0 1 1.5 3.25Zm5.677-.177L9.573.677A.25.25 0 0 1 10 .854V2.5h1A2.5 2.5 0 0 1 13.5 5v5.628a2.251 2.251 0 1 1-1.5 0V5a1 1 0 0 0-1-1h-1v1.646a.25.25 0 0 1-.427.177L7.177 3.427a.25.25 0 0 1 0-.354ZM3.75 2.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm0 9.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm8.25.75a.75.75 0 1 0 1.5 0 .75.75 0 0 0-1.5 0Z";
+  }
+
+  function statusColorClass(status: string): string {
+    if (status === "merged") return "text-violet-500";
+    if (status === "open") return "text-emerald-500";
+    if (status === "closed") return "text-rose-500";
+    return "opacity-55";
+  }
+
+  document.querySelectorAll<HTMLElement>("[data-artspec-rfc-tree-root]").forEach((root) => {
+    const dataScript = root.querySelector<HTMLScriptElement>("[data-rfc-tree-data]");
+    if (!dataScript?.textContent) return;
+
+    const { tree, storageKey } = JSON.parse(dataScript.textContent) as {
+      tree: TreeNode[];
+      storageKey: string;
+    };
+    const collapsibleKeys = collectCollapsibleKeys(tree);
+    const validKeys = new Set(collapsibleKeys);
+    const collapsed = new Set<string>();
+    try {
+      const saved = JSON.parse(localStorage.getItem(storageKey) || "[]");
+      if (Array.isArray(saved)) {
+        for (const k of saved) if (typeof k === "string" && validKeys.has(k)) collapsed.add(k);
+      }
+    } catch {}
+
+    const svg = root.querySelector<SVGSVGElement>("[data-rfc-tree-svg]")!;
+    const list = root.querySelector<HTMLOListElement>("[data-rfc-tree-list]")!;
+    const expandBtn = root.querySelector<HTMLButtonElement>("[data-rfc-expand-all]")!;
+    const collapseBtn = root.querySelector<HTMLButtonElement>("[data-rfc-collapse-all]")!;
+
+    let hoveredKey: string | null = null;
+
+    function saveCollapsed() {
+      try {
+        localStorage.setItem(storageKey, JSON.stringify([...collapsed]));
+      } catch {}
+    }
+
+    function flattenTree(): FlatRow[] {
+      const rows: FlatRow[] = [];
+      const visit = (node: TreeNode, depth: number, parentRowIndex: number | null): number => {
+        const children = node.children ?? [];
+        const hasChildren = children.length > 0;
+        const isCollapsed = hasChildren && collapsed.has(node.key);
+        const rowIndex = rows.length;
+        const childRowIndices: number[] = [];
+        rows.push({
+          rowIndex,
+          parentRowIndex,
+          childRowIndices,
+          node,
+          depth,
+          hasChildren,
+          isCollapsed,
+          descendantCount: hasChildren ? countEntries(node) : 0,
+          hiddenChildCount: children.length,
+        });
+        if (!isCollapsed) {
+          for (const child of children) childRowIndices.push(visit(child, depth + 1, rowIndex));
+        }
+        return rowIndex;
+      };
+      for (const r of tree) visit(r, 0, null);
+      return rows;
+    }
+
+    function renderSvg(rows: FlatRow[]) {
+      const maxDepth = rows.reduce((m, r) => Math.max(m, r.depth), 0);
+      svg.setAttribute("width", String((maxDepth + 1) * CELL + 16));
+      svg.setAttribute("height", String(rows.length * ROW_H));
+      svg.replaceChildren();
+
+      const hoveredIdx = hoveredKey ? rows.findIndex((r) => r.node.key === hoveredKey) : -1;
+      const lineage = new Set<number>();
+      if (hoveredIdx >= 0) {
+        let cur: number | null = hoveredIdx;
+        while (cur !== null && cur >= 0 && cur < rows.length) {
+          lineage.add(cur);
+          cur = rows[cur]!.parentRowIndex;
+        }
+      }
+
+      const rootRows = rows.filter((r) => r.depth === 0);
+      const firstRootY = rootRows.length > 0 ? yOf(rootRows[0]!.rowIndex) : MID;
+      const lastRootRow = rootRows[rootRows.length - 1];
+      const lastTrunkY =
+        lastRootRow && lastRootRow.childRowIndices.length > 0
+          ? Math.max(
+              firstRootY,
+              yOf(lastRootRow.childRowIndices[lastRootRow.childRowIndices.length - 1]!) - R,
+            )
+          : lastRootRow
+            ? yOf(lastRootRow.rowIndex)
+            : firstRootY;
+
+      if (rootRows.length > 0 && lastTrunkY > firstRootY) {
+        svg.append(
+          svgEl("line", {
+            x1: xOf(0),
+            y1: firstRootY,
+            x2: xOf(0),
+            y2: lastTrunkY,
+            stroke: "currentColor",
+            "stroke-opacity": "0.22",
+            "stroke-width": 1.75,
+            "stroke-linecap": "round",
+          }),
+        );
+      }
+
+      for (const parent of rows) {
+        if (parent.childRowIndices.length === 0) continue;
+        const xp = xOf(parent.depth);
+        const yp = yOf(parent.rowIndex);
+        const xc = xOf(parent.depth + 1);
+        parent.childRowIndices.forEach((childIdx, idx) => {
+          const ym = yOf(childIdx);
+          const isLast = idx === parent.childRowIndices.length - 1;
+          const yFork = Math.max(yp, ym - R);
+          const d =
+            isLast && parent.depth > 0
+              ? `M ${xp} ${yp} L ${xp} ${yFork} C ${xp} ${ym - 4.5}, ${xp + 4.5} ${ym}, ${xp + R} ${ym} H ${xc}`
+              : `M ${xp} ${yFork} C ${xp} ${ym - 4.5}, ${xp + 4.5} ${ym}, ${xp + R} ${ym} H ${xc}`;
+          svg.append(
+            svgEl("path", {
+              d,
+              stroke: "currentColor",
+              "stroke-opacity": "0.22",
+              "stroke-width": 1.75,
+              "stroke-linecap": "round",
+              "stroke-linejoin": "round",
+            }),
+          );
+        });
+      }
+
+      if (hoveredIdx >= 0) {
+        const hoveredRow = rows[hoveredIdx]!;
+        const st = hoveredRow.node.editionPr?.status ?? hoveredRow.node.entry?.status;
+        const hiClass =
+          st === "merged"
+            ? "text-violet-500"
+            : st === "open"
+              ? "text-emerald-500"
+              : "opacity-75";
+        for (const parent of rows) {
+          if (!lineage.has(parent.rowIndex) || parent.childRowIndices.length === 0) continue;
+          const xp = xOf(parent.depth);
+          const yp = yOf(parent.rowIndex);
+          const xc = xOf(parent.depth + 1);
+          for (const childIdx of parent.childRowIndices) {
+            if (!lineage.has(childIdx)) continue;
+            const ym = yOf(childIdx);
+            const yFork = Math.max(yp, ym - R);
+            svg.append(
+              svgEl("path", {
+                d: `M ${xp} ${yp} L ${xp} ${yFork} C ${xp} ${ym - 4.5}, ${xp + 4.5} ${ym}, ${xp + R} ${ym} H ${xc}`,
+                stroke: "currentColor",
+                "stroke-width": 2.2,
+                "stroke-linecap": "round",
+                "stroke-linejoin": "round",
+                class: hiClass,
+              }),
+            );
+          }
+        }
+      }
+
+      for (const row of rows) {
+        const cx = xOf(row.depth);
+        const cy = yOf(row.rowIndex);
+        if (row.isCollapsed) {
+          svg.append(
+            svgEl("rect", {
+              x: cx - 6.5,
+              y: cy - 9.5,
+              width: 13,
+              height: 19,
+              rx: 6.5,
+              style: "fill: var(--bg, #ffffff);",
+            }),
+          );
+        } else {
+          svg.append(
+            svgEl("circle", {
+              cx,
+              cy,
+              r: row.depth === 0 ? 6.75 : 6.25,
+              style: "fill: var(--bg, #ffffff);",
+            }),
+          );
+        }
+      }
+
+      for (const row of rows) {
+        const cx = xOf(row.depth);
+        const cy = yOf(row.rowIndex);
+        const entry = row.node.entry;
+        const editionPr = row.node.editionPr;
+        const isHovered = hoveredIdx === row.rowIndex;
+
+        if (row.isCollapsed) {
+          const stroke =
+            entry?.status === "merged"
+              ? "stroke-violet-500"
+              : entry?.status === "open"
+                ? "stroke-emerald-500"
+                : "stroke-current opacity-65";
+          const fill =
+            entry?.status === "merged"
+              ? "fill-violet-500"
+              : entry?.status === "open"
+                ? "fill-emerald-500"
+                : "fill-current opacity-65";
+          const g = svgEl("g", {});
+          g.append(
+            svgEl("rect", {
+              x: cx - 4.25,
+              y: cy - 7.25,
+              width: 8.5,
+              height: 14.5,
+              rx: 4.25,
+              "stroke-width": 1.75,
+              style: "fill: var(--bg, #ffffff);",
+              class: stroke,
+            }),
+          );
+          g.append(svgEl("circle", { cx, cy: cy - 2.6, r: 1.3, class: fill }));
+          g.append(svgEl("circle", { cx, cy: cy + 2.6, r: 1.3, class: fill }));
+          svg.append(g);
+          continue;
+        }
+        if (row.depth === 0) {
+          svg.append(
+            svgEl("circle", {
+              cx,
+              cy,
+              r: isHovered ? 5 : 4.5,
+              fill: "currentColor",
+              "fill-opacity": "0.88",
+            }),
+          );
+          continue;
+        }
+        if (!entry && !editionPr) {
+          svg.append(
+            svgEl("circle", {
+              cx,
+              cy,
+              r: isHovered ? 4.5 : 4,
+              stroke: "currentColor",
+              "stroke-opacity": "0.55",
+              "stroke-width": 1.85,
+              style: "fill: var(--bg, #ffffff);",
+            }),
+          );
+          continue;
+        }
+        const status = editionPr ? editionPr.status : entry!.status;
+        if (status === "merged") {
+          svg.append(
+            svgEl("circle", {
+              cx,
+              cy,
+              r: isHovered ? 4.75 : 4.15,
+              class: "fill-violet-500",
+            }),
+          );
+        } else if (status === "open") {
+          svg.append(
+            svgEl("circle", {
+              cx,
+              cy,
+              r: isHovered ? 4.5 : 4,
+              "stroke-width": 1.85,
+              style: "fill: var(--bg, #ffffff);",
+              class: "stroke-emerald-500",
+            }),
+          );
+        } else {
+          svg.append(
+            svgEl("circle", {
+              cx,
+              cy,
+              r: isHovered ? 4.5 : 4,
+              stroke: "currentColor",
+              "stroke-opacity": "0.45",
+              "stroke-width": 1.75,
+              style: "fill: var(--bg, #ffffff);",
+            }),
+          );
+        }
+      }
+    }
+
+    function renderAll() {
+      const rows = flattenTree();
+      expandBtn.disabled = collapsed.size === 0;
+      collapseBtn.disabled = collapsibleKeys.length > 0 && collapsed.size >= collapsibleKeys.length;
+      renderSvg(rows);
+
+      list.replaceChildren();
+      for (const row of rows) {
+        const { node, depth, hasChildren, isCollapsed, descendantCount, hiddenChildCount } = row;
+        const li = document.createElement("li");
+        li.dataset.rfcRowKey = node.key;
+        li.style.height = `${ROW_H}px`;
+        li.style.paddingLeft = `${(depth + 1) * CELL + 4}px`;
+        li.className =
+          "group/row relative flex items-center rounded-md pr-2 transition-colors duration-150 hover:bg-current/[0.045]";
+        li.addEventListener("mouseenter", () => {
+          hoveredKey = node.key;
+          renderSvg(rows);
+        });
+        li.addEventListener("mouseleave", () => {
+          if (hoveredKey === node.key) {
+            hoveredKey = null;
+            renderSvg(rows);
+          }
+        });
+
+        if (hasChildren) {
+          const dotBtn = document.createElement("button");
+          dotBtn.type = "button";
+          dotBtn.tabIndex = -1;
+          dotBtn.setAttribute("aria-expanded", String(!isCollapsed));
+          dotBtn.style.left = `${xOf(depth) - 10}px`;
+          dotBtn.style.top = `${MID - 10}px`;
+          dotBtn.className = "absolute z-20 h-5 w-5 cursor-pointer rounded-full focus:outline-none";
+          dotBtn.addEventListener("click", () => toggle(node.key));
+          li.append(dotBtn);
+        }
+
+        const inner = document.createElement("div");
+        inner.className = "flex min-w-0 flex-1 items-center justify-between gap-2 select-text";
+        const left = document.createElement("div");
+        left.className = "flex min-w-0 items-center gap-2";
+
+        if (node.editionPr) {
+          const a = document.createElement("a");
+          a.href = node.editionPr.url;
+          a.target = "_blank";
+          a.rel = "noopener noreferrer";
+          a.className = "group inline-flex min-w-0 items-center gap-1.5 text-xs";
+          const icon = svgEl("svg", {
+            viewBox: "0 0 16 16",
+            width: 14,
+            height: 14,
+            fill: "currentColor",
+            class: `shrink-0 ${statusColorClass(node.editionPr.status)}`,
+            "aria-hidden": "true",
+          });
+          icon.append(svgEl("path", { d: statusPath(node.editionPr.status) }));
+          const num = document.createElement("span");
+          num.className = "font-mono shrink-0 tabular-nums opacity-60 group-hover:opacity-100";
+          num.textContent = `#${node.editionPr.number}`;
+          const title = document.createElement("span");
+          title.className = "truncate opacity-75 group-hover:opacity-100 group-hover:underline";
+          title.textContent = node.editionPr.title;
+          a.append(icon, num, title);
+          left.append(a);
+        } else if (!node.entry) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.setAttribute("aria-expanded", String(!isCollapsed));
+          btn.className = "inline-flex cursor-pointer items-center gap-2 text-left";
+          btn.addEventListener("click", () => toggle(node.key));
+          const lbl = document.createElement("span");
+          lbl.className = depth === 0 ? "text-sm font-semibold" : "text-sm font-medium opacity-80";
+          lbl.textContent = node.label ?? node.key;
+          const cnt = document.createElement("span");
+          cnt.className =
+            "font-mono rounded-full bg-current/10 px-1.5 py-0.5 text-[11px] leading-none tabular-nums opacity-65";
+          cnt.textContent = isCollapsed ? `+${descendantCount}` : String(descendantCount);
+          btn.append(lbl, cnt);
+          left.append(btn);
+        } else {
+          const entry = node.entry;
+          const a = document.createElement("a");
+          a.href = entry.href;
+          if (entry.external) {
+            a.target = "_blank";
+            a.rel = "noopener noreferrer";
+          }
+          a.className = "group inline-flex min-w-0 items-baseline gap-2 text-sm";
+          const num = document.createElement("span");
+          num.className = "font-mono shrink-0 text-xs tabular-nums opacity-55 group-hover:opacity-100";
+          num.textContent = entry.number;
+          const title = document.createElement("span");
+          title.className = "truncate font-medium group-hover:underline";
+          title.textContent = entry.title;
+          a.append(num, title);
+          left.append(a);
+
+          if (hasChildren && isCollapsed) {
+            const pill = document.createElement("button");
+            pill.type = "button";
+            pill.setAttribute("aria-expanded", "false");
+            pill.className =
+              "font-mono cursor-pointer rounded-full bg-current/10 px-1.5 py-0.5 text-[11px] leading-none tabular-nums opacity-70 hover:opacity-100";
+            pill.textContent = `+${hiddenChildCount}`;
+            pill.addEventListener("click", () => toggle(node.key));
+            left.append(pill);
+          }
+        }
+
+        inner.append(left);
+
+        const right = document.createElement("div");
+        right.className = "flex shrink-0 items-center gap-2";
+        if (node.entry?.version) {
+          const ver = document.createElement("span");
+          ver.className = "font-mono text-[11px] tabular-nums opacity-50";
+          ver.textContent = node.entry.version;
+          right.append(ver);
+        }
+        if (node.entry?.prNumber && node.entry.prHref) {
+          const badge = document.createElement("a");
+          badge.href = node.entry.prHref;
+          badge.target = "_blank";
+          badge.rel = "noopener noreferrer";
+          badge.className =
+            "font-mono inline-flex shrink-0 items-center gap-1 rounded px-1.5 py-0.5 text-xs tabular-nums opacity-65 transition-all hover:bg-current/10 hover:opacity-100";
+          const icon = svgEl("svg", {
+            viewBox: "0 0 16 16",
+            width: 14,
+            height: 14,
+            fill: "currentColor",
+            class: `shrink-0 ${statusColorClass(node.entry.status)}`,
+            "aria-hidden": "true",
+          });
+          icon.append(svgEl("path", { d: statusPath(node.entry.status) }));
+          const num = document.createElement("span");
+          num.textContent = `#${node.entry.prNumber}`;
+          badge.append(icon, num);
+          right.append(badge);
+        }
+        inner.append(right);
+
+        li.append(inner);
+        list.append(li);
+      }
+    }
+
+    function toggle(key: string) {
+      if (collapsed.has(key)) collapsed.delete(key);
+      else collapsed.add(key);
+      saveCollapsed();
+      renderAll();
+    }
+
+    expandBtn.addEventListener("click", () => {
+      collapsed.clear();
+      saveCollapsed();
+      renderAll();
+    });
+    collapseBtn.addEventListener("click", () => {
+      for (const k of collapsibleKeys) collapsed.add(k);
+      saveCollapsed();
+      renderAll();
+    });
+
+    renderAll();
+  });
+</script>

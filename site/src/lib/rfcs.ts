@@ -3,6 +3,8 @@ import {
   computeRfcMeta,
   extractH1Title,
   readLocalRfcFiles,
+  relatedRfcPrs,
+  type RfcEditionPr,
   type RfcIndexRow,
   type RfcMeta,
   type RfcTreeNode,
@@ -67,18 +69,83 @@ export function loadSiteRfcs(): SiteRfcDoc[] {
 }
 
 export function buildSiteRfcTree(docs: readonly SiteRfcDoc[], lang: "en" | "zh" = "en"): RfcTreeNode[] {
-  const rows: RfcIndexRow[] = docs.map((d) => ({
-    id: d.id,
-    number: d.number,
-    title: lang === "zh" ? (d.titleZh ?? d.titleEn) : d.titleEn,
-    href: lang === "zh" && d.rawZh ? withBase(`zh/rfcs/${d.slug}/`) : withBase(`rfcs/${d.slug}/`),
-    external: false,
-    status: "merged",
-    version: d.meta.version,
-    updatedAt: d.meta.updatedAt,
-    prs: d.meta.prs,
-    openEditions: [],
-  }));
+  const rowsById = new Map<string, RfcIndexRow>();
 
-  return buildRfcTree(rows, lang === "zh" ? { landed: "已落地", drafts: "讨论中" } : { landed: "Landed", drafts: "In Discussion" });
+  for (const d of docs) {
+    const docPrs = prRecords.filter(
+      (pr) =>
+        (!pr.baseRefName || pr.baseRefName === "main") &&
+        (pr.rfcs ?? []).some((ref) => ref.id === d.id || ref.number === d.number),
+    );
+    const mainPr = docPrs
+      .filter((pr) => pr.status === "merged")
+      .sort((a, b) => a.number - b.number)[0];
+    const openEditions: RfcEditionPr[] = docPrs
+      .filter((pr) => pr.status === "open" || pr.status === "draft")
+      .sort((a, b) => a.number - b.number)
+      .map((pr) => {
+        const ref = pr.rfcs.find((r) => r.id === d.id || r.number === d.number);
+        return {
+          number: pr.number,
+          title: pr.title,
+          url: pr.url,
+          status: pr.status,
+          ...(ref?.version ? { version: ref.version } : {}),
+        };
+      });
+
+    rowsById.set(d.id, {
+      id: d.id,
+      number: d.number,
+      title: lang === "zh" ? (d.titleZh ?? d.titleEn) : d.titleEn,
+      href: lang === "zh" && d.rawZh ? withBase(`zh/rfcs/${d.slug}/`) : withBase(`rfcs/${d.slug}/`),
+      external: false,
+      status: "merged",
+      ...(mainPr ? { prNumber: mainPr.number, prHref: mainPr.url } : {}),
+      ...(d.meta.version ? { version: d.meta.version } : {}),
+      ...(d.meta.updatedAt ? { updatedAt: d.meta.updatedAt } : {}),
+      prs: d.meta.prs,
+      openEditions,
+    });
+  }
+
+  // Include active (open/draft) PRs proposing new RFCs not yet merged to main
+  for (const pr of prRecords) {
+    if (pr.status !== "open" && pr.status !== "draft") continue;
+    if (pr.baseRefName && pr.baseRefName !== "main") continue;
+    for (const ref of pr.rfcs ?? []) {
+      if (rowsById.has(ref.id)) continue;
+      const prs = relatedRfcPrs(ref.id, ref.number, prRecords);
+      const updatedAt = prs
+        .filter((item) => item.status !== "closed" && item.date)
+        .map((item) => item.date!)
+        .sort()
+        .at(-1);
+      const fullTitle = lang === "zh" ? (ref.titleZh ?? ref.title) : ref.title;
+      const shortTitle = fullTitle.replace(/^RFC-\d{4}\s*/, "").trim() || fullTitle;
+      rowsById.set(ref.id, {
+        id: ref.id,
+        number: ref.number,
+        title: shortTitle,
+        href: pr.url,
+        external: true,
+        status: pr.status,
+        prNumber: pr.number,
+        prHref: pr.url,
+        ...(ref.version ? { version: ref.version } : {}),
+        ...(updatedAt ? { updatedAt } : {}),
+        prs,
+        openEditions: [],
+      });
+    }
+  }
+
+  const rows = [...rowsById.values()].sort(
+    (a, b) => a.number.localeCompare(b.number) || a.id.localeCompare(b.id),
+  );
+
+  return buildRfcTree(
+    rows,
+    lang === "zh" ? { landed: "已落地", drafts: "讨论中" } : { landed: "Landed", drafts: "In Discussion" },
+  );
 }
