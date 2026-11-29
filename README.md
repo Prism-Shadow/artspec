@@ -1,8 +1,17 @@
-# ArtificialSpectrum (`artspec`)
+<p align="center">
+  <a href="https://prism-shadow.github.io/artspec/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg" />
+      <source media="(prefers-color-scheme: light)" srcset="assets/logo-light.svg" />
+      <img alt="ArtificialSpectrum (artspec)" src="assets/logo-light.svg" width="880" />
+    </picture>
+  </a>
+</p>
 
-[中文版](README.zh.md)
-
-**Agent-native RFCs & zero-conflict changelogs — skills, validators, Vite site plugins, UI kits, and reusable CI workflows.**
+<p align="center">
+  <strong>Agent-native RFCs &amp; zero-conflict changelogs</strong> — skills, validators, Vite site plugins, UI kits, and reusable CI workflows.<br />
+  <a href="https://prism-shadow.github.io/artspec/">Website</a> · <a href="README.zh.md">中文版</a> · <a href="rfcs/RFC-0001-artspec-contract.md">RFC-0001</a>
+</p>
 
 Extracted from [PenguinHarness](https://github.com/Prism-Shadow/penguin-harness) and shared across Prism-Shadow projects (`penguin-harness`, `penguin-harness-community`, `awesome-rsi`) and any open-source repository.
 

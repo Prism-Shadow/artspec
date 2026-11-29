@@ -1,8 +1,17 @@
-# ArtificialSpectrum (`artspec`)
+<p align="center">
+  <a href="https://prism-shadow.github.io/artspec/">
+    <picture>
+      <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg" />
+      <source media="(prefers-color-scheme: light)" srcset="assets/logo-light.svg" />
+      <img alt="ArtificialSpectrum (artspec)" src="assets/logo-light.svg" width="880" />
+    </picture>
+  </a>
+</p>
 
-[English](README.md)
-
-**面向 Agent 时代的 RFC 与零冲突 Changelog 工具套件——包含 Agent Skills、CI 校验器、Vite 站点插件、Astro/React 组件与可复用 GitHub Workflows。**
+<p align="center">
+  <strong>面向 Agent 时代的 RFC 与零冲突 Changelog 工具套件</strong>——包含 Agent Skills、CI 校验器、Vite 站点插件、Astro/React 组件与可复用 GitHub Workflows。<br />
+  <a href="https://prism-shadow.github.io/artspec/">官网</a> · <a href="README.md">English</a> · <a href="rfcs/RFC-0001-artspec-contract.zh.md">RFC-0001</a>
+</p>
 
 拆分自 [PenguinHarness](https://github.com/Prism-Shadow/penguin-harness)，在 `penguin-harness`、`penguin-harness-community`、`awesome-rsi` 等项目间共享，也面向任意开源项目开箱即用。
 

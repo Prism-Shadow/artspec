@@ -7,6 +7,9 @@ import { fileURLToPath } from "node:url";
 const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 
 export default defineConfig({
+  site: "https://prism-shadow.github.io",
+  base: process.env.ASTRO_BASE ?? "/artspec",
+  trailingSlash: "always",
   vite: {
     plugins: [
       tailwindcss(),
