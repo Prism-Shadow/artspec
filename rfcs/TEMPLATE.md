@@ -5,17 +5,23 @@
 - Feature Name: `kebab-case-identifier`
 - Start Date: YYYY-MM-DD
 
+<!--
+RFC is a design discussion, not a plan or full interface dump.
+Do not link GitHub code permalinks (/blob/, /tree/, /commit/) or ../ source files.
+Add at most ONE SemVer entry under ## Changes per PR, and check the `artspec-rfcs` box in the PR description.
+-->
+
 ## Summary
 
-One paragraph explaining the proposal.
+One paragraph explaining the design decision.
 
 ## Motivation
 
-Why this change is needed and what breaks without it.
+Why this design is needed and what breaks without it.
 
 ## Specification
 
-Detailed design, schema, and edge cases.
+Core concepts, boundaries, and durable contracts (focus on what stays invariant, not transient implementation details).
 
 ## Invariants
 

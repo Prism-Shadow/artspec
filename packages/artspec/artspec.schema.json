@@ -30,6 +30,8 @@
         "invariantsStyle": { "enum": ["blockquote", "bullet", "any"], "default": "any" },
         "invariantsBeforeChanges": { "type": "boolean", "default": false },
         "changesForNew": { "type": "boolean", "default": true },
+        "forbidCodeLinks": { "type": "boolean", "default": true },
+        "requirePrChecklist": { "type": "boolean", "default": true },
         "duplicateAllowed": { "type": "array", "items": { "type": "string" } },
         "seedFile": { "type": "string" },
         "cacheFile": { "type": "string" },

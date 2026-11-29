@@ -21,7 +21,7 @@ function usage(): void {
 
 Usage:
   artspec init [--repo owner/name] [--prefix RFC] [--languages en,zh] [--force]
-  artspec check-rfcs [--base origin/main]
+  artspec check-rfcs [--base origin/main] [--pr-body-env ENV_VAR]
   artspec check-changelog [--base origin/main] [--release]
   artspec label-pr <pr-number> [--repo owner/name] [--dry-run]
   artspec sync-prs [--force] [--seed-all] [--write-seed]
@@ -53,12 +53,14 @@ function main(): void {
 
   if (cmd === "check-rfcs") {
     const ref = flagValue(args, "--base") ?? "origin/main";
+    const prBodyEnv = flagValue(args, "--pr-body-env");
+    const prBody = prBodyEnv ? (process.env[prBodyEnv] ?? "") : undefined;
     const files = readLocalRfcFiles(rootDir, config.rfcs.dir);
     const base = readGitDirFiles(ref, config.rfcs.dir, rootDir);
     if (!base) {
       console.log(`[artspec check-rfcs] no ${ref} to compare with; revision bump check skipped`);
     }
-    const errors = checkRfcs(files, base, config);
+    const errors = checkRfcs(files, base, { ...config, prBody });
     for (const e of errors) console.log(`::error::${e}`);
     if (errors.length > 0) {
       console.log(`[artspec check-rfcs] ${errors.length} problem(s) found`);

@@ -83,11 +83,11 @@ RFC 并不试图面面俱到地覆盖每一行实现细节，而是围绕**核�
 
 - **静态文档头，零手工 PR 元数据**：文首 `- Feature Name:` / `- Start Date:` 在渲染时自动收入头部 Frontmatter 卡片，`Version`、`Updated`、`Latest PR` 均由 SemVer `## Changes` 与带标签 PR 自动计算。
 - **一等公民 `## Invariants`**：高亮引用块声明永久不变量，支持 CI 跨语言不变量条数对齐校验。
-- **SemVer `## Changes` 时间轴**：原地以 `### vX.Y.Z` 演进，渲染为带版本号、日期与关联 PR 徽章的清晰时间轴。
+- **SemVer `## Changes` 时间轴**：原地以 `### vX.Y.Z` 演进（CI 强制每个 PR 最多新增一个 SemVer），渲染为带版本号、日期与关联 PR 徽章的清晰时间轴。
 - **Smartlog PR 堆栈树**：可折叠 SVG PR Stack Graph（`<RfcIndex>`），同屏呈现已落地 RFC、进行中的修订 PR 子分支与未合入草案。
-- **Diff Mode**：支持一键审阅 Open PR 的待合并改动（requested changes），也支持基于 git 历史任意对比两个版本（如 `v1.0.0 → v1.1.0`）并高亮行内词级差异。
-- **W3C 风格双语阅读**：支持 `EN` / `中文` / `中英对照` 三态即时切换，按章节对齐双栏展示，配合右侧目录与 `.md` 原文端点。
-- **自动化 CI 与 PR 打标**：开箱即用的 `check-rfcs` / `label-rfc-prs` 可复用工作流，以及带离线种子兜底的 24 小时 GraphQL PR 状态缓存。
+- **Diff Mode**：支持一键审阅 Open PR 的待合并改动（requested changes），也支持基于 git 历史任意对比历史版本（如 `v1.0.0 → v1.1.0`），以正文富文本内联高亮渲染并配右侧 Diffs 跳转导航。
+- **W3C 风格双语阅读**：支持 `EN` / `中文` / `中英对照` 三态即时切换，按段落、列表项、引用块与变更时间轴上下合并对照，配合右侧目录与 `.md` 原文端点。
+- **自动化 CI 与 PR 打标**：开箱即用的 `check-rfcs`（校验 PR 描述中的 `artspec-rfcs` 勾选框、单 PR 单 SemVer 与禁止代码永久链接）与 `label-rfc-prs` 可复用工作流，以及带离线种子兜底的 24 小时 GraphQL PR 状态缓存。
 
 ## 文档
 

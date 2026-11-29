@@ -83,11 +83,11 @@ RFCs do not try to cover everything or mirror every line of implementation. Inst
 
 - **Static headers, zero hand-kept PR metadata**: leading `- Feature Name:` / `- Start Date:` fields render cleanly inside the header frontmatter card, while `Version`, `Updated`, and `Latest PR` are computed automatically from SemVer `## Changes` and labeled pull requests.
 - **First-class `## Invariants`**: dedicated blockquote invariants with optional cross-language alignment checks in CI.
-- **Living SemVer `## Changes` timeline**: in-place SemVer revisions (`### vX.Y.Z`) rendered as a release timeline with automatic per-version PR links and dates.
+- **Living SemVer `## Changes` timeline**: in-place SemVer revisions (`### vX.Y.Z`, strictly at most one new version per PR) rendered as a release timeline with automatic per-version PR links and dates.
 - **Smartlog PR Stack Graph**: collapsible SVG PR stack tree (`<RfcIndex>`) displaying merged RFCs, open revision PR branches, and active draft proposals.
-- **Diff Mode**: inspect requested changes from open/draft PRs or compare any two historical SemVer versions (`v1.0.0 → v1.1.0`) with intra-line word highlights.
-- **W3C bilingual reading mode**: instant `EN` / `中文` / `中英对照` switching with section-aligned parallel columns, right-hand TOC, and raw `.md` endpoints.
-- **Automated CI & PR labeling**: reusable `check-rfcs` and `label-rfc-prs` GitHub Actions workflows plus 24h GraphQL PR caching with offline seed fallback.
+- **Diff Mode**: inspect requested changes from open/draft PRs or compare any two historical SemVer versions (`v1.0.0 → v1.1.0`) rendered inline in rich prose with right-rail jump navigation.
+- **W3C bilingual reading mode**: instant `EN` / `中文` / `中英对照` switching with top-to-bottom merged headings, paragraphs, lists, blockquotes, and `Changes`, plus right-hand TOC and raw `.md` endpoints.
+- **Automated CI & PR labeling**: reusable `check-rfcs` (enforcing `artspec-rfcs` PR checklist attestation, single-SemVer-per-PR, and no code permalinks) and `label-rfc-prs` workflows plus 24h GraphQL PR caching with offline seed fallback.
 
 ## Documentation
 

@@ -17,6 +17,8 @@ export interface RfcConfig {
   invariantsStyle: InvariantsStyle;
   invariantsBeforeChanges: boolean;
   changesForNew: boolean;
+  forbidCodeLinks: boolean;
+  requirePrChecklist: boolean;
   duplicateAllowed: string[];
   seedFile: string;
   cacheFile: string;
@@ -61,6 +63,8 @@ export const DEFAULT_CONFIG: ArtspecConfig = {
     invariantsStyle: "any",
     invariantsBeforeChanges: false,
     changesForNew: true,
+    forbidCodeLinks: true,
+    requirePrChecklist: true,
     duplicateAllowed: [],
     seedFile: ".artspec/rfc-pr-status.json",
     cacheFile: "node_modules/.cache/artspec/rfc-pr-status.json",

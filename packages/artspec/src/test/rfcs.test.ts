@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   buildRfcTree,
+  checkRfcPrBody,
   checkRfcs,
   compareSemver,
   computeLineDiff,
@@ -10,6 +11,8 @@ import {
   extractRfcChanges,
   extractRfcHeaderFields,
   extractRfcVersionSnapshots,
+  findForbiddenCodeLinks,
+  hasRfcPrChecklist,
   isSemver,
   rfcLabelsFor,
   versionsOf,
@@ -276,4 +279,96 @@ test("extractRfcVersionSnapshots walks real git history for RFC-0001", () => {
   assert.ok(snaps.length >= 2, `expected >=2 snapshots, got ${snaps.map((s) => s.version).join(",")}`);
   assert.equal(snaps[0]?.version, "v1.1.0");
   assert.ok(snaps.some((s) => s.version === "v1.0.0"));
+});
+
+test("at most one new SemVer entry per RFC per PR (new, revised, and duplicate headings)", () => {
+  const base = new Map([["RFC-0001-example.md", enValid]]);
+
+  // Revising an existing RFC with 2 new versions in one PR fails
+  const multiBump = new Map([
+    [
+      "RFC-0001-example.md",
+      enValid
+        .replace("Overview paragraph.", "Updated body.")
+        .replace(
+          "### v1.0.0",
+          "### v1.2.0\n\n- Second review tweak.\n\n### v1.1.0\n\n- First revision.\n\n### v1.0.0",
+        ),
+    ],
+  ]);
+  const revErrs = checkRfcs(multiBump, base, { languages: ["en"] });
+  assert.equal(revErrs.length, 1);
+  assert.match(revErrs[0]!, /at most one new SemVer/);
+
+  // Brand-new RFC with 2 versions in one PR fails
+  const newMulti = new Map([
+    [
+      "RFC-0002-new.md",
+      enValid.replace(
+        "### v1.0.0",
+        "### v1.1.0\n\n- Draft revision.\n\n### v1.0.0",
+      ),
+    ],
+  ]);
+  const newErrs = checkRfcs(newMulti, base, { languages: ["en"] });
+  assert.equal(newErrs.length, 1);
+  assert.match(newErrs[0]!, /only one SemVer/);
+
+  // Brand-new RFC with 1 version passes
+  const newSingle = new Map([["RFC-0002-new.md", enValid]]);
+  assert.deepEqual(checkRfcs(newSingle, base, { languages: ["en"] }), []);
+
+  // Duplicate version headings fail
+  const dup = new Map([
+    ["RFC-0001-example.md", enValid.replace("### v1.0.0", "### v1.0.0\n\n- Again.\n\n### v1.0.0")],
+  ]);
+  const dupErrs = checkRfcs(dup, null, { languages: ["en"] });
+  assert.equal(dupErrs.length, 1);
+  assert.match(dupErrs[0]!, /duplicate version heading/);
+});
+
+test("forbids GitHub code permalinks and repo-escaping relative links while allowing specs and sibling RFCs", () => {
+  const okSpec = enValid.replace(
+    "Overview paragraph.",
+    "Follows [HTML Standard](https://html.spec.whatwg.org/multipage/), [SemVer](https://semver.org/), and [RFC-0002](RFC-0002-other.md#invariants). Example inline code `https://github.com/org/repo/blob/main/a.ts` and `../src/foo.ts` are ignored.\n\n```md\n[ignored](https://github.com/org/repo/blob/main/b.ts)\n```",
+  );
+  assert.deepEqual(findForbiddenCodeLinks(okSpec), []);
+  assert.deepEqual(checkRfcs(new Map([["RFC-0001-example.md", okSpec]]), null, { languages: ["en"] }), []);
+
+  const badLinks = enValid.replace(
+    "Overview paragraph.",
+    "See [impl](https://github.com/Prism-Shadow/artspec/blob/main/packages/artspec/src/cli.ts) and [local](../packages/artspec/src/cli.ts) and https://github.com/Prism-Shadow/artspec/commit/abcdef1.",
+  );
+  const found = findForbiddenCodeLinks(badLinks);
+  assert.equal(found.length, 3);
+  const errs = checkRfcs(new Map([["RFC-0001-example.md", badLinks]]), null, { languages: ["en"] });
+  assert.equal(errs.length, 3);
+  assert.match(errs[0]!, /implementation detail/);
+});
+
+test("PR description checklist check enforces checked artspec-rfcs box only on RFC-touching PRs", () => {
+  assert.equal(hasRfcPrChecklist("- [x] I have written this RFC in accordance with `artspec-rfcs`."), true);
+  assert.equal(hasRfcPrChecklist("- [X] 已按照 artspec-rfcs 书写 RFC"), true);
+  assert.equal(hasRfcPrChecklist("- [ ] 已按照 artspec-rfcs 书写 RFC"), false);
+  assert.equal(checkRfcPrBody("No checklist here").length, 1);
+
+  const base = new Map([["RFC-0001-example.md", enValid]]);
+  const unchanged = new Map([["RFC-0001-example.md", enValid]]);
+  // Untouched RFCs do not require PR checklist (e.g. workflow-only PR)
+  assert.deepEqual(checkRfcs(unchanged, base, { languages: ["en"], prBody: "" }), []);
+
+  const added = new Map([
+    ["RFC-0001-example.md", enValid],
+    ["RFC-0002-new.md", enValid],
+  ]);
+  // Missing checkbox on RFC-touching PR fails
+  const missingErrs = checkRfcs(added, base, { languages: ["en"], prBody: "- [ ] artspec-rfcs" });
+  assert.equal(missingErrs.length, 1);
+  assert.match(missingErrs[0]!, /artspec-rfcs/);
+
+  // Checked box passes
+  assert.deepEqual(
+    checkRfcs(added, base, { languages: ["en"], prBody: "Summary\n\n- [x] 已按照 artspec-rfcs 书写 RFC" }),
+    [],
+  );
 });

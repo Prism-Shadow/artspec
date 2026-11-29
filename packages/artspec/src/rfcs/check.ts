@@ -10,6 +10,76 @@ const FORBIDDEN_HEADER_LINES = [
   /^\s*>\s*(?:-\s*)?\*\*(?:Rev|修订|Source|来源|Unmerged revision|未合并修订)\*\*/,
 ];
 
+const PR_CHECKLIST_RE = /^\s*[-*]\s*\[[xX]\]\s+.*artspec-rfcs/im;
+
+const CODE_PERMALINK_RE =
+  /^https?:\/\/(?:(?:www\.)?github\.com\/[^/\s)]+\/[^/\s)]+\/(?:blob|tree|commit|raw)\/|(?:www\.)?gitlab\.com\/[^/\s)]+\/[^/\s)]+\/-\/(?:blob|tree|commit|raw)\/|raw\.githubusercontent\.com\/)/i;
+
+const BARE_CODE_PERMALINK_RE =
+  /https?:\/\/(?:(?:www\.)?github\.com\/[^/\s)>]+\/[^/\s)>]+\/(?:blob|tree|commit|raw)\/[^\s)>]+|(?:www\.)?gitlab\.com\/[^/\s)>]+\/[^/\s)>]+\/-\/(?:blob|tree|commit|raw)\/[^\s)>]+|raw\.githubusercontent\.com\/[^\s)>]+)/gi;
+
+const RELATIVE_ESCAPE_RE = /^(?:\.\/)?\.\.(?:\/|\\|$)/;
+
+/** Strip fenced code blocks, HTML comments, and inline code spans before scanning prose links. */
+function stripCodeAndComments(text: string): string {
+  const noComments = text.replace(/<!--[\s\S]*?-->/g, "");
+  const lines = noComments.replace(/\r\n/g, "\n").split("\n");
+  const kept: string[] = [];
+  let fence: string | null = null;
+  for (const line of lines) {
+    const f = /^\s{0,3}(`{3,}|~{3,})/.exec(line);
+    if (f) {
+      if (!fence) fence = f[1]![0]!;
+      else if (f[1]![0] === fence) fence = null;
+      continue;
+    }
+    if (!fence) kept.push(line.replace(/`[^`]*`/g, ""));
+  }
+  return kept.join("\n");
+}
+
+/** Find forbidden GitHub/GitLab source code permalinks or relative links escaping the RFC directory. */
+export function findForbiddenCodeLinks(text: string): string[] {
+  const cleaned = stripCodeAndComments(text);
+  const found = new Set<string>();
+
+  // Markdown inline links: [text](url "optional title")
+  for (const m of cleaned.matchAll(/\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+["'][^"']*["'])?\s*\)/g)) {
+    const target = m[1]!;
+    if (CODE_PERMALINK_RE.test(target) || RELATIVE_ESCAPE_RE.test(target)) {
+      found.add(target);
+    }
+  }
+
+  // Reference-style link definitions: [ref]: url
+  for (const m of cleaned.matchAll(/^\s*\[[^\]]+\]:\s*<?(\S+?)>?(?:\s+["'(].*)?$/gm)) {
+    const target = m[1]!;
+    if (CODE_PERMALINK_RE.test(target) || RELATIVE_ESCAPE_RE.test(target)) {
+      found.add(target);
+    }
+  }
+
+  // Bare source code permalinks
+  for (const m of cleaned.matchAll(BARE_CODE_PERMALINK_RE)) {
+    found.add(m[0]!);
+  }
+
+  return [...found];
+}
+
+/** Returns true when a PR description contains a checked `artspec-rfcs` attestation box. */
+export function hasRfcPrChecklist(prBody: string): boolean {
+  return PR_CHECKLIST_RE.test(prBody);
+}
+
+/** Validate that an RFC PR description carries a checked `artspec-rfcs` confirmation box. */
+export function checkRfcPrBody(prBody: string): string[] {
+  if (hasRfcPrChecklist(prBody)) return [];
+  return [
+    'PR description must include a checked artspec-rfcs confirmation box, e.g. "- [x] I have written/updated this RFC in accordance with `artspec-rfcs`."',
+  ];
+}
+
 function escapeRe(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
@@ -131,11 +201,13 @@ function checkInvariants(
 export interface CheckRfcsOptions {
   rfcs?: Partial<RfcConfig>;
   languages?: readonly string[];
+  /** Optional pull-request description text; when provided on an RFC-touching PR, verifies the checked `artspec-rfcs` box. */
+  prBody?: string;
 }
 
 /**
  * Validate all RFC documents in `files` (`filename -> text`).
- * When `base` is provided, also enforces SemVer version bump on body edits of landed RFCs.
+ * When `base` is provided, also enforces SemVer version bump (and at most one new SemVer per PR) on RFC edits.
  */
 export function checkRfcs(
   files: ReadonlyMap<string, string>,
@@ -162,9 +234,14 @@ export function checkRfcs(
   const anyDoc = new RegExp(`^${escapeRe(rfcs.prefix)}-`);
   const numbers = new Map<string, string[]>();
   const invariantsPresent = new Map<string, Map<string, boolean>>();
+  let anyRfcTouched = false;
 
   for (const [name, text] of [...files].sort(([a], [b]) => a.localeCompare(b))) {
     if (!anyDoc.test(name)) continue;
+    const baseText = base?.get(name);
+    if (!base || baseText === undefined || baseText.replace(/\r\n/g, "\n") !== text.replace(/\r\n/g, "\n")) {
+      anyRfcTouched = true;
+    }
     const m = docName.exec(name);
     if (!m) {
       const example =
@@ -222,16 +299,30 @@ export function checkRfcs(
       errors.push(`${name}: missing section ## ${headings.changes}`);
     }
 
+    // Forbidden source code permalinks / repo-escaping relative links
+    if (rfcs.forbidCodeLinks) {
+      for (const link of findForbiddenCodeLinks(text)) {
+        errors.push(
+          `${name}: link "${link}" points to source code (implementation detail); RFCs may only link to other RFCs or permanent external specifications`,
+        );
+      }
+    }
+
     // SemVer `## Changes`
     const changes = versionsOf(text, headings.changes);
     if (changes !== null) {
       if (changes.length === 0) {
         errors.push(`${name}: ## ${headings.changes} has no ### vX.Y.Z heading`);
       }
+      const seenVersions = new Set<string>();
       for (const v of changes) {
         if (!isSemver(v)) {
           errors.push(`${name}: "### ${v}" is not a SemVer 2.0 version (v1.0.0, v1.1.0, …)`);
         }
+        if (seenVersions.has(v)) {
+          errors.push(`${name}: duplicate version heading "### ${v}" under ## ${headings.changes}`);
+        }
+        seenVersions.add(v);
       }
     }
 
@@ -253,12 +344,13 @@ export function checkRfcs(
       }
     }
 
-    // Revision bump check against git base
+    // Revision bump & single-SemVer-per-PR checks against git base
     if (base?.has(name)) {
+      const baseVersions = versionsOf(base.get(name)!, headings.changes) ?? [];
       const before = splitDoc(base.get(name)!).body.trim();
       const after = body.trim();
       if (before !== after) {
-        const was = highest(versionsOf(base.get(name)!, headings.changes) ?? []);
+        const was = highest(baseVersions);
         const now = highest(changes ?? []);
         if (!now || (was && compareSemver(now, was) <= 0)) {
           errors.push(
@@ -266,8 +358,21 @@ export function checkRfcs(
           );
         }
       }
-    } else if (base && changes === null && rfcs.changesForNew) {
-      errors.push(`${name}: a new RFC starts its ## ${headings.changes} at ### v1.0.0`);
+      const baseVersionSet = new Set(baseVersions);
+      const addedVersions = (changes ?? []).filter((v) => !baseVersionSet.has(v));
+      if (addedVersions.length > 1) {
+        errors.push(
+          `${name}: a single pull request may add at most one new SemVer entry under ## ${headings.changes} (added ${addedVersions.length}: ${addedVersions.join(", ")}); keep updating that single version in place until the PR merges`,
+        );
+      }
+    } else if (base) {
+      if (changes === null && rfcs.changesForNew) {
+        errors.push(`${name}: a new RFC starts its ## ${headings.changes} at ### v1.0.0`);
+      } else if (changes !== null && changes.length > 1) {
+        errors.push(
+          `${name}: a new RFC pull request may introduce only one SemVer entry under ## ${headings.changes} (found ${changes.length}: ${changes.join(", ")}); fold draft revisions into a single version before merge`,
+        );
+      }
     }
   }
 
@@ -290,6 +395,12 @@ export function checkRfcs(
     if (names.length > 1 && !rfcs.duplicateAllowed.includes(number)) {
       errors.push(`${rfcs.prefix}-${number} is used by ${names.join(", ")}`);
     }
+  }
+
+  // PR description attestation checklist (when prBody is supplied and any RFC file was touched)
+  const prBody = "prBody" in options ? options.prBody : undefined;
+  if (typeof prBody === "string" && rfcs.requirePrChecklist && anyRfcTouched) {
+    errors.push(...checkRfcPrBody(prBody));
   }
 
   return errors;

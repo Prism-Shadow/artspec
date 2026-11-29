@@ -9,7 +9,11 @@ on:
       base-ref:
         type: string
         default: ""
+      pr-body:
+        type: string
+        default: ""
   pull_request:
+    types: [opened, edited, reopened, synchronize]
     paths:
       - "rfcs/**"
       - "artspec.config.json"
@@ -31,13 +35,19 @@ jobs:
       - name: Check RFC files
         env:
           BASE_REF: ${{ inputs.base-ref || github.base_ref || 'main' }}
+          PR_BODY: ${{ inputs.pr-body || github.event.pull_request.body }}
+          IS_PR: ${{ github.event.pull_request != null || inputs.pr-body != '' }}
         run: |
+          EXTRA_ARGS=()
+          if [ "${IS_PR}" = "true" ]; then
+            EXTRA_ARGS+=(--pr-body-env PR_BODY)
+          fi
           if [ -f "packages/artspec/dist/cli.js" ]; then
-            node packages/artspec/dist/cli.js check-rfcs --base "origin/${BASE_REF}"
+            node packages/artspec/dist/cli.js check-rfcs --base "origin/${BASE_REF}" "${EXTRA_ARGS[@]}"
           elif [ -f "packages/artspec/package.json" ]; then
             npx --yes pnpm@10 install --frozen-lockfile
             npx --yes pnpm@10 --filter artspec build
-            node packages/artspec/dist/cli.js check-rfcs --base "origin/${BASE_REF}"
+            node packages/artspec/dist/cli.js check-rfcs --base "origin/${BASE_REF}" "${EXTRA_ARGS[@]}"
           else
-            npx --yes artspec check-rfcs --base "origin/${BASE_REF}"
+            npx --yes artspec check-rfcs --base "origin/${BASE_REF}" "${EXTRA_ARGS[@]}"
           fi

@@ -6,6 +6,13 @@
 <!--
 Header holds only immutable facts. Do not add RFC PR, Implementation PR, or Rev lines:
 CI rejects them, and the site computes version, update time, and related PRs automatically.
+
+Authoring reminders:
+- An RFC is a design discussion, NOT a plan or task list.
+- Record only invariant concepts and contracts; do not paste full interfaces or implementation details.
+- Never link to GitHub code permalinks (/blob/, /tree/, /commit/) or ../ source files.
+- Add at most ONE SemVer entry under ## Changes per PR (update it in place during review).
+- Check the `artspec-rfcs` box in the PR description.
 -->
 
 ## Summary
@@ -14,11 +21,11 @@ One paragraph explaining the design decision and expected outcome.
 
 ## Motivation
 
-Why this change is needed, the use cases it unlocks, and what fails without it.
+Why this design is needed, the problem space it clarifies, and what breaks without it.
 
 ## Specification
 
-Detailed design, interfaces, edge cases, and interactions with existing systems.
+Core concepts, system boundaries, durable contracts, and edge cases. Focus on what must remain invariant rather than pasting full implementation interfaces.
 
 ## Invariants
 

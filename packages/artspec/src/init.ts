@@ -95,8 +95,10 @@ export function initRepository(options: InitOptions): InitResult {
       `## Conventions\n\n` +
       `1. Name documents \`${prefix}-NNNN-slug.md\`${languages.includes("zh") ? ` (with \`${prefix}-NNNN-slug.zh.md\` pairs)` : ""}.\n` +
       `2. Never keep PR links or revision numbers in the header; CI rejects them and the site computes them automatically.\n` +
-      `3. Include \`## Invariants\` when the design carries permanent properties.\n` +
-      `4. Close every RFC with SemVer \`## Changes\` starting at \`### v1.0.0\`, and raise the version whenever a landed RFC's body changes.\n`,
+      `3. Record invariant concepts and contracts — not plans, full interface dumps, or GitHub code permalinks.\n` +
+      `4. Include \`## Invariants\` when the design carries permanent properties.\n` +
+      `5. Close every RFC with SemVer \`## Changes\` starting at \`### v1.0.0\`; add at most one new SemVer entry per PR and update it in place during review.\n` +
+      `6. Check the \`artspec-rfcs\` confirmation box in the PR description.\n`,
     force,
     result,
   );
@@ -141,7 +143,7 @@ export function initRepository(options: InitOptions): InitResult {
   writeIfMissing(
     options.targetDir,
     ".github/workflows/check-rfcs.yml",
-    `name: Check RFCs\n\non:\n  pull_request:\n    paths:\n      - "${cfg.rfcs.dir}/**"\n      - "artspec.config.json"\n      - ".github/workflows/check-rfcs.yml"\n\njobs:\n  check-rfcs:\n    uses: Prism-Shadow/artspec/.github/workflows/check-rfcs.yml@main\n`,
+    `name: Check RFCs\n\non:\n  pull_request:\n    types: [opened, edited, reopened, synchronize]\n    paths:\n      - "${cfg.rfcs.dir}/**"\n      - "artspec.config.json"\n      - ".github/workflows/check-rfcs.yml"\n\njobs:\n  check-rfcs:\n    uses: Prism-Shadow/artspec/.github/workflows/check-rfcs.yml@main\n`,
     force,
     result,
   );
