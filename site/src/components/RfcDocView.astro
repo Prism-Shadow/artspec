@@ -31,7 +31,10 @@ const sidebarItems = buildRfcSidebar(allDocs, defaultLang, doc.id);
 const pager = pagerForRfc(sidebarItems, doc.id);
 
 const hasZh = Boolean(doc.rawZh);
-const hasDiff = doc.diffSources.length >= 2 || doc.openPrCount > 0;
+const openPrSources = doc.diffSources.filter((s) => s.kind === "pr");
+const versionSources = doc.diffSources.filter((s) => s.kind === "version");
+const baseVersionChoices = versionSources.slice(1); // older versions to compare against current
+const hasDiff = baseVersionChoices.length > 0 || openPrSources.length > 0;
 
 const changesEn = doc.changesEn;
 const changesZh = doc.changesZh ?? doc.changesEn;
@@ -66,6 +69,130 @@ const isZh = defaultLang === "zh";
   lang={defaultLang}
   active="rfcs"
 >
+  <!-- Top Nav Bar Controls: EN / 中文 / 中英对照 + Diff Base Picker -->
+  <Fragment slot="nav-controls">
+    {
+      hasZh && (
+        <div
+          role="group"
+          aria-label="Language reading mode"
+          class="inline-flex h-7 items-center rounded-md border border-current/15 p-0.5 font-mono text-[11px]"
+        >
+          <button
+            type="button"
+            data-artspec-lang-btn="en"
+            aria-pressed={!isZh}
+            class:list={[
+              "cursor-pointer rounded-xs px-2 py-0.5 transition-all",
+              !isZh ? "bg-current/12 opacity-100" : "opacity-55 hover:opacity-90",
+            ]}
+          >
+            EN
+          </button>
+          <button
+            type="button"
+            data-artspec-lang-btn="zh"
+            aria-pressed={isZh}
+            class:list={[
+              "cursor-pointer rounded-xs px-2 py-0.5 transition-all",
+              isZh ? "bg-current/12 opacity-100" : "opacity-55 hover:opacity-90",
+            ]}
+          >
+            中文
+          </button>
+          <button
+            type="button"
+            data-artspec-lang-btn="bilingual"
+            aria-pressed="false"
+            class="cursor-pointer rounded-xs px-2 py-0.5 opacity-55 transition-all hover:opacity-90"
+          >
+            中英对照
+          </button>
+        </div>
+      )
+    }
+
+    {
+      hasDiff && (
+        <div class="relative">
+          <button
+            type="button"
+            data-artspec-diff-trigger
+            aria-expanded="false"
+            aria-haspopup="menu"
+            class="inline-flex h-7 cursor-pointer items-center gap-1.5 rounded-md border border-current/15 px-2 font-mono text-[11px] opacity-75 transition-all hover:bg-current/5 hover:opacity-100"
+          >
+            <svg viewBox="0 0 16 16" width="12" height="12" fill="currentColor" aria-hidden="true">
+              <path d="M8.75 1.75V5H12a.75.75 0 0 1 0 1.5H8.75v3.25a.75.75 0 0 1-1.5 0V6.5H4A.75.75 0 0 1 4 5h3.25V1.75a.75.75 0 0 1 1.5 0ZM4 13h8a.75.75 0 0 1 0 1.5H4A.75.75 0 0 1 4 13Z" />
+            </svg>
+            <span data-artspec-diff-label>Diff</span>
+            {doc.openPrCount > 0 && (
+              <span class="rounded-full bg-emerald-500/20 px-1.5 text-[10px] text-emerald-500 tabular-nums">
+                {doc.openPrCount} PR
+              </span>
+            )}
+            <svg viewBox="0 0 16 16" width="10" height="10" fill="currentColor" class="opacity-55" aria-hidden="true">
+              <path d="M4.427 6.427a.75.75 0 0 1 1.06 0L8 8.94l2.513-2.513a.75.75 0 1 1 1.06 1.06l-3.043 3.044a.75.75 0 0 1-1.06 0L4.427 7.487a.75.75 0 0 1 0-1.06Z" />
+            </svg>
+          </button>
+
+          <div
+            data-artspec-diff-menu
+            role="menu"
+            class="absolute right-0 mt-1.5 hidden w-64 rounded-lg border border-current/15 p-1.5 shadow-xl backdrop-blur-md"
+            style="background: color-mix(in srgb, var(--bg) 96%, transparent);"
+          >
+            <button
+              type="button"
+              role="menuitem"
+              data-diff-select="off"
+              class="flex w-full cursor-pointer items-center justify-between rounded-md bg-current/10 px-2.5 py-1.5 text-left font-mono text-xs font-medium transition-colors hover:bg-current/10"
+            >
+              <span>Off (Reading mode)</span>
+            </button>
+
+            {openPrSources.length > 0 && (
+              <div class="mt-1.5 border-t border-current/10 pt-1.5">
+                <div class="px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.14em] opacity-45">
+                  Open PRs (Requested changes)
+                </div>
+                {openPrSources.map((pr) => (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-diff-select={pr.id}
+                    class="flex w-full cursor-pointer items-center gap-2 rounded-md px-2.5 py-1.5 text-left font-mono text-xs transition-colors hover:bg-current/10"
+                  >
+                    <span class="h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500" />
+                    <span class="truncate">{pr.label}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+
+            {baseVersionChoices.length > 0 && (
+              <div class="mt-1.5 border-t border-current/10 pt-1.5">
+                <div class="px-2.5 py-1 font-mono text-[10px] uppercase tracking-[0.14em] opacity-45">
+                  Compare against base
+                </div>
+                {baseVersionChoices.map((v) => (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    data-diff-select={v.id}
+                    class="flex w-full cursor-pointer items-center justify-between rounded-md px-2.5 py-1.5 text-left font-mono text-xs transition-colors hover:bg-current/10"
+                  >
+                    <span>vs {v.label}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        </div>
+      )
+    }
+  </Fragment>
+
   <RfcShell
     title={isZh ? titleZhFull : titleEnFull}
     sourcePath={isZh ? sourceZh : sourceEn}
@@ -92,71 +219,6 @@ const isZh = defaultLang === "zh";
         : undefined
     }
   >
-    <!-- Header toolbar: W3C 3-way language mode + Diff Mode toggle -->
-    <Fragment slot="toolbar">
-      {
-        hasZh && (
-          <div
-            role="group"
-            aria-label="Language reading mode"
-            class="inline-flex h-8 items-center rounded-lg border border-current/15 p-0.5 font-mono text-[11px]"
-          >
-            <button
-              type="button"
-              data-artspec-lang-btn="en"
-              aria-pressed={!isZh}
-              class:list={[
-                "cursor-pointer rounded-md px-2 py-0.5 transition-all",
-                !isZh ? "bg-current/12 opacity-100" : "opacity-55 hover:opacity-90",
-              ]}
-            >
-              EN
-            </button>
-            <button
-              type="button"
-              data-artspec-lang-btn="zh"
-              aria-pressed={isZh}
-              class:list={[
-                "cursor-pointer rounded-md px-2 py-0.5 transition-all",
-                isZh ? "bg-current/12 opacity-100" : "opacity-55 hover:opacity-90",
-              ]}
-            >
-              中文
-            </button>
-            <button
-              type="button"
-              data-artspec-lang-btn="bilingual"
-              aria-pressed="false"
-              class="cursor-pointer rounded-md px-2 py-0.5 opacity-55 transition-all hover:opacity-90"
-            >
-              中英对照
-            </button>
-          </div>
-        )
-      }
-
-      {
-        hasDiff && (
-          <button
-            type="button"
-            data-artspec-diff-trigger
-            aria-pressed="false"
-            class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-current/15 px-2.5 font-mono text-xs opacity-75 transition-all hover:bg-current/5 hover:opacity-100"
-          >
-            <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true">
-              <path d="M8.75 1.75V5H12a.75.75 0 0 1 0 1.5H8.75v3.25a.75.75 0 0 1-1.5 0V6.5H4A.75.75 0 0 1 4 5h3.25V1.75a.75.75 0 0 1 1.5 0ZM4 13h8a.75.75 0 0 1 0 1.5H4A.75.75 0 0 1 4 13Z" />
-            </svg>
-            <span>Diff</span>
-            {doc.openPrCount > 0 && (
-              <span class="rounded-full bg-emerald-500/20 px-1.5 py-0.2 text-[10px] text-emerald-500 tabular-nums">
-                {doc.openPrCount} PR
-              </span>
-            )}
-          </button>
-        )
-      }
-    </Fragment>
-
     <!-- Frontmatter metadata cards (EN & ZH synced with mode toggle) -->
     <div slot="meta" class="mt-4">
       <div data-meta-pane="en" class:list={[isZh && "hidden"]}>
@@ -174,7 +236,7 @@ const isZh = defaultLang === "zh";
       }
     </div>
 
-    <!-- Diff Mode Panel (Version Compare + Open PR Requested Changes) -->
+    <!-- Seamless inline Rich Diff body (same normal prose flow, with right-rail Diff navigation) -->
     {hasDiff && <RfcDiffPanel sources={doc.diffSources} defaultLang={defaultLang} />}
 
     <!-- W3C Vertical Bilingual Reading Body (EN / 中文 / 中英对照) -->

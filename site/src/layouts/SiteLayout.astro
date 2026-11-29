@@ -35,46 +35,55 @@ const { title, lang = "en", showHeader = true, active } = Astro.props;
   <body class="min-h-screen antialiased">
     {
       showHeader && (
-        <header class="sticky top-0 z-30 border-b border-current/10 backdrop-blur-md" style="background: color-mix(in srgb, var(--bg) 88%, transparent);">
-          <div class="mx-auto flex max-w-7xl items-center justify-between px-6 py-4 text-[11px] font-mono uppercase tracking-[0.20em] sm:px-8">
-            <a href={withBase("")} class="flex items-center gap-2.5 opacity-80 transition-opacity hover:opacity-100">
-              <svg width="20" height="18" viewBox="0 0 28 24" fill="none" aria-hidden="true">
-                <path d="M1 12 C7 12, 10 4, 17 4 C22 4, 24 7, 27 9" stroke="currentColor" stroke-width="0.95" stroke-opacity="0.78" stroke-linecap="round" />
-                <path d="M14.5 12 C16.8 9.2, 20.5 9.2, 27 12" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" />
-                <path d="M1 16 C7 16, 11 20, 18 19 C22 18.5, 24.5 16.5, 27 15" stroke="currentColor" stroke-width="0.85" stroke-opacity="0.48" stroke-linecap="round" />
-              </svg>
-              <span>Prism-Shadow / artspec</span>
-            </a>
+        <header
+          class="sticky top-0 z-30 border-b border-current/10 backdrop-blur-md"
+          style="background: color-mix(in srgb, var(--bg) 88%, transparent);"
+        >
+          <div class="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-x-4 gap-y-2 px-5 py-3 sm:px-8">
+            <div class="flex items-center gap-5 text-[11px] font-mono uppercase tracking-[0.18em]">
+              <a href={withBase("")} class="flex items-center gap-2 opacity-80 transition-opacity hover:opacity-100">
+                <svg width="20" height="18" viewBox="0 0 28 24" fill="none" aria-hidden="true">
+                  <path d="M1 12 C7 12, 10 4, 17 4 C22 4, 24 7, 27 9" stroke="currentColor" stroke-width="0.95" stroke-opacity="0.78" stroke-linecap="round" />
+                  <path d="M14.5 12 C16.8 9.2, 20.5 9.2, 27 12" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" />
+                  <path d="M1 16 C7 16, 11 20, 18 19 C22 18.5, 24.5 16.5, 27 15" stroke="currentColor" stroke-width="0.85" stroke-opacity="0.48" stroke-linecap="round" />
+                </svg>
+                <span><span class="hidden md:inline">Prism-Shadow / </span>artspec</span>
+              </a>
 
-            <nav class="flex items-center gap-5">
-              <a
-                href={withBase("rfcs/")}
-                class={active === "rfcs" ? "opacity-100" : "opacity-55 transition-opacity hover:opacity-100"}
-              >
-                RFCs
-              </a>
-              <a
-                href={withBase("changelog/")}
-                class={active === "changelog" ? "opacity-100" : "opacity-55 transition-opacity hover:opacity-100"}
-              >
-                Changelog
-              </a>
+              <nav class="flex items-center gap-4">
+                <a
+                  href={withBase("rfcs/")}
+                  class={active === "rfcs" ? "opacity-100" : "opacity-55 transition-opacity hover:opacity-100"}
+                >
+                  RFCs
+                </a>
+                <a
+                  href={withBase("changelog/")}
+                  class={active === "changelog" ? "opacity-100" : "opacity-55 transition-opacity hover:opacity-100"}
+                >
+                  Changelog
+                </a>
+              </nav>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2.5">
+              <slot name="nav-controls" />
               <a
                 href="https://github.com/Prism-Shadow/artspec"
                 target="_blank"
                 rel="noopener noreferrer"
-                class="opacity-55 transition-opacity hover:opacity-100"
+                class="hidden font-mono text-[11px] uppercase tracking-[0.18em] opacity-55 transition-opacity hover:opacity-100 sm:inline"
               >
                 GitHub
               </a>
               <button
                 id="btn-theme-global"
                 type="button"
-                class="cursor-pointer rounded border border-current/20 px-2 py-0.5 text-[10px] opacity-70 transition-opacity hover:opacity-100"
+                class="cursor-pointer rounded border border-current/20 px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.12em] opacity-70 transition-opacity hover:opacity-100"
               >
                 Light
               </button>
-            </nav>
+            </div>
           </div>
         </header>
       )

@@ -83,6 +83,7 @@ export function loadSiteRfcs(): SiteRfcDoc[] {
     const sortedVersions = [...byVer.values()].sort((a, b) => compareSemver(b.version, a.version));
     const versionSources: RfcDiffSource[] = sortedVersions.map((v, idx) => ({
       id: `ver:${v.version}`,
+      shortLabel: v.version,
       label: idx === 0 ? `${v.version} (current)` : v.date ? `${v.version} · ${v.date}` : v.version,
       kind: "version",
       ...(v.rawEn ? { rawEn: v.rawEn } : {}),
@@ -101,6 +102,7 @@ export function loadSiteRfcs(): SiteRfcDoc[] {
         const tag = pr.status === "draft" ? "Draft PR" : "Open PR";
         return {
           id: `pr:${pr.number}`,
+          shortLabel: `PR #${pr.number}`,
           label: `${tag} #${pr.number}${ref.version ? ` (${ref.version})` : ""} · ${pr.title}`,
           kind: "pr",
           status: pr.status,
