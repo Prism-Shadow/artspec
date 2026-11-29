@@ -1,0 +1,213 @@
+---
+import SiteLayout from "../layouts/SiteLayout.astro";
+import RfcShell from "@artspec/ui-astro/RfcShell.astro";
+import RfcMeta from "@artspec/ui-astro/RfcMeta.astro";
+import RfcChanges from "@artspec/ui-astro/RfcChanges.astro";
+import RfcDiffPanel from "@artspec/ui-astro/RfcDiffPanel.astro";
+import RfcBilingualReader from "@artspec/ui-astro/RfcBilingualReader.astro";
+import {
+  buildRfcSidebar,
+  loadSiteRfcs,
+  pagerForRfc,
+  shortRfcNumber,
+  withBase,
+  type SiteRfcDoc,
+} from "../lib/rfcs";
+import {
+  alignBilingualBlocks,
+  extractTocHeadings,
+  renderRfcBlocks,
+} from "../lib/markdown";
+
+export interface Props {
+  doc: SiteRfcDoc;
+  defaultLang: "en" | "zh";
+}
+
+const { doc, defaultLang } = Astro.props;
+const allDocs = loadSiteRfcs();
+const sidebarItems = buildRfcSidebar(allDocs, defaultLang, doc.id);
+const pager = pagerForRfc(sidebarItems, doc.id);
+
+const hasZh = Boolean(doc.rawZh);
+const hasDiff = doc.diffSources.length >= 2 || doc.openPrCount > 0;
+
+const changesEn = doc.changesEn;
+const changesZh = doc.changesZh ?? doc.changesEn;
+
+const enBlocks = renderRfcBlocks(doc.rawEn, {
+  stripHeaderFields: true,
+  stripChangesSection: Boolean(changesEn && changesEn.releases.length > 0),
+});
+const zhBlocks = doc.rawZh
+  ? renderRfcBlocks(doc.rawZh, {
+      stripHeaderFields: true,
+      stripChangesSection: Boolean(changesZh && changesZh.releases.length > 0),
+    })
+  : [];
+
+const bilingualPairs = hasZh ? alignBilingualBlocks(enBlocks, zhBlocks) : [];
+
+const titleEnFull = `${doc.number} ${doc.titleEn}`;
+const titleZhFull = doc.titleZh ? `${doc.number} ${doc.titleZh}` : titleEnFull;
+const sourceEn = `rfcs/${doc.fileNameEn}`;
+const sourceZh = doc.fileNameZh ? `rfcs/${doc.fileNameZh}` : sourceEn;
+
+const activeRaw = defaultLang === "zh" ? (doc.rawZh ?? doc.rawEn) : doc.rawEn;
+const tocHeadings = extractTocHeadings(activeRaw);
+const isZh = defaultLang === "zh";
+---
+
+<SiteLayout
+  title={`${isZh ? titleZhFull : titleEnFull} — ArtificialSpectrum`}
+  lang={defaultLang}
+  active="rfcs"
+>
+  <RfcShell
+    title={isZh ? titleZhFull : titleEnFull}
+    sourcePath={isZh ? sourceZh : sourceEn}
+    editHref={isZh ? (doc.githubUrlZh ?? doc.githubUrlEn) : doc.githubUrlEn}
+    markdownHref={withBase(isZh ? `zh/rfcs/${doc.slug}.md` : `rfcs/${doc.slug}.md`)}
+    sidebarTitle="RFCs"
+    sidebarItems={sidebarItems}
+    mobileLabel={`${shortRfcNumber(doc.number)} ${isZh ? (doc.titleZh ?? doc.titleEn) : doc.titleEn}`}
+    tocHeadings={tocHeadings}
+    previous={pager.previous}
+    next={pager.next}
+    labels={
+      isZh
+        ? {
+            onThisPage: "本页目录",
+            copyMarkdown: "复制 Markdown",
+            copied: "已复制",
+            copyFailed: "复制失败",
+            previous: "上一篇",
+            next: "下一篇",
+            editOnGithub: "在 GitHub 上编辑此页",
+            viewMarkdown: "查看 Markdown 原文",
+          }
+        : undefined
+    }
+  >
+    <!-- Header toolbar: W3C 3-way language mode + Diff Mode toggle -->
+    <Fragment slot="toolbar">
+      {
+        hasZh && (
+          <div
+            role="group"
+            aria-label="Language reading mode"
+            class="inline-flex h-8 items-center rounded-lg border border-current/15 p-0.5 font-mono text-[11px]"
+          >
+            <button
+              type="button"
+              data-artspec-lang-btn="en"
+              aria-pressed={!isZh}
+              class:list={[
+                "cursor-pointer rounded-md px-2 py-0.5 transition-all",
+                !isZh ? "bg-current/12 opacity-100" : "opacity-55 hover:opacity-90",
+              ]}
+            >
+              EN
+            </button>
+            <button
+              type="button"
+              data-artspec-lang-btn="zh"
+              aria-pressed={isZh}
+              class:list={[
+                "cursor-pointer rounded-md px-2 py-0.5 transition-all",
+                isZh ? "bg-current/12 opacity-100" : "opacity-55 hover:opacity-90",
+              ]}
+            >
+              中文
+            </button>
+            <button
+              type="button"
+              data-artspec-lang-btn="bilingual"
+              aria-pressed="false"
+              class="cursor-pointer rounded-md px-2 py-0.5 opacity-55 transition-all hover:opacity-90"
+            >
+              中英对照
+            </button>
+          </div>
+        )
+      }
+
+      {
+        hasDiff && (
+          <button
+            type="button"
+            data-artspec-diff-trigger
+            aria-pressed="false"
+            class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border border-current/15 px-2.5 font-mono text-xs opacity-75 transition-all hover:bg-current/5 hover:opacity-100"
+          >
+            <svg viewBox="0 0 16 16" width="13" height="13" fill="currentColor" aria-hidden="true">
+              <path d="M8.75 1.75V5H12a.75.75 0 0 1 0 1.5H8.75v3.25a.75.75 0 0 1-1.5 0V6.5H4A.75.75 0 0 1 4 5h3.25V1.75a.75.75 0 0 1 1.5 0ZM4 13h8a.75.75 0 0 1 0 1.5H4A.75.75 0 0 1 4 13Z" />
+            </svg>
+            <span>Diff</span>
+            {doc.openPrCount > 0 && (
+              <span class="rounded-full bg-emerald-500/20 px-1.5 py-0.2 text-[10px] text-emerald-500 tabular-nums">
+                {doc.openPrCount} PR
+              </span>
+            )}
+          </button>
+        )
+      }
+    </Fragment>
+
+    <!-- Frontmatter metadata cards (EN & ZH synced with mode toggle) -->
+    <div slot="meta" class="mt-4">
+      <div data-meta-pane="en" class:list={[isZh && "hidden"]}>
+        <RfcMeta meta={doc.meta} />
+      </div>
+      {
+        hasZh && (
+          <div data-meta-pane="zh" class:list={[!isZh && "hidden"]}>
+            <RfcMeta
+              meta={doc.metaZh ?? doc.meta}
+              labels={{ version: "版本", updated: "更新日期", latestPr: "最新 PR", noPrs: "—" }}
+            />
+          </div>
+        )
+      }
+    </div>
+
+    <!-- Diff Mode Panel (Version Compare + Open PR Requested Changes) -->
+    {hasDiff && <RfcDiffPanel sources={doc.diffSources} defaultLang={defaultLang} />}
+
+    <!-- W3C Reading Body (EN / 中文 / 中英对照) -->
+    <RfcBilingualReader
+      pairs={bilingualPairs}
+      defaultMode={defaultLang}
+      titleEn={titleEnFull}
+      titleZh={hasZh ? titleZhFull : undefined}
+      sourceEn={sourceEn}
+      sourceZh={hasZh ? sourceZh : undefined}
+    >
+      <Fragment slot="en">
+        <div class="artspec-prose mt-6" set:html={enBlocks.join("\n")} />
+        {changesEn && changesEn.releases.length > 0 && (
+          <RfcChanges heading={changesEn.heading} releases={changesEn.releases} />
+        )}
+      </Fragment>
+
+      <Fragment slot="zh">
+        <div class="artspec-prose mt-6" set:html={zhBlocks.join("\n")} />
+        {changesZh && changesZh.releases.length > 0 && (
+          <RfcChanges heading={changesZh.heading} releases={changesZh.releases} />
+        )}
+      </Fragment>
+
+      <Fragment slot="changes-en">
+        {changesEn && changesEn.releases.length > 0 && (
+          <RfcChanges heading={changesEn.heading} releases={changesEn.releases} />
+        )}
+      </Fragment>
+
+      <Fragment slot="changes-zh">
+        {changesZh && changesZh.releases.length > 0 && (
+          <RfcChanges heading={changesZh.heading} releases={changesZh.releases} />
+        )}
+      </Fragment>
+    </RfcBilingualReader>
+  </RfcShell>
+</SiteLayout>

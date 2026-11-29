@@ -1,0 +1,441 @@
+---
+export interface RfcDiffSource {
+  id: string;
+  label: string;
+  kind: "version" | "pr";
+  status?: "open" | "draft" | "merged";
+  url?: string;
+  rawEn?: string;
+  rawZh?: string;
+}
+
+export interface Props {
+  sources: readonly RfcDiffSource[];
+  defaultLang?: "en" | "zh";
+}
+
+const { sources, defaultLang = "en" } = Astro.props;
+const openPrs = sources.filter((s) => s.kind === "pr");
+const versions = sources.filter((s) => s.kind === "version");
+const payload = JSON.stringify({ sources, defaultLang });
+---
+
+<section
+  data-artspec-diff-panel
+  class="mt-6 hidden space-y-4 rounded-xl border border-current/15 bg-current/[0.02] p-4 sm:p-5"
+>
+  <div class="flex flex-wrap items-center justify-between gap-3 border-b border-current/10 pb-3.5">
+    <div class="flex flex-wrap items-center gap-2">
+      <span class="font-mono text-[11px] uppercase tracking-[0.16em] opacity-55">Diff Mode</span>
+      {
+        openPrs.length > 0 && (
+          <div class="flex flex-wrap items-center gap-1.5">
+            {openPrs.map((pr) => (
+              <button
+                type="button"
+                data-diff-open-pr={pr.id}
+                class="font-mono inline-flex cursor-pointer items-center gap-1.5 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-2 py-0.5 text-[11px] text-emerald-500 transition-colors hover:bg-emerald-500/20"
+              >
+                <span class="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                <span>{pr.label}</span>
+              </button>
+            ))}
+          </div>
+        )
+      }
+    </div>
+
+    <div class="flex items-center gap-2 font-mono text-[11px]">
+      <span data-diff-stats class="tabular-nums opacity-75"></span>
+      <button
+        type="button"
+        data-diff-context-toggle
+        class="cursor-pointer rounded border border-current/15 px-2 py-0.5 opacity-75 transition-opacity hover:opacity-100"
+      >
+        Changes only
+      </button>
+      <button
+        type="button"
+        data-diff-close
+        class="cursor-pointer rounded border border-current/15 px-2 py-0.5 opacity-75 transition-opacity hover:opacity-100"
+      >
+        Exit
+      </button>
+    </div>
+  </div>
+
+  <div class="flex flex-wrap items-center gap-2.5 text-xs">
+    <label class="inline-flex items-center gap-1.5">
+      <span class="font-mono text-[11px] opacity-55">Base</span>
+      <select
+        data-diff-base
+        class="font-mono rounded-md border border-current/15 bg-transparent px-2.5 py-1 text-xs focus:outline-none"
+      >
+        {
+          versions.map((v) => (
+            <option value={v.id} class="bg-[var(--bg,#111)] text-[var(--fg,#fff)]">
+              {v.label}
+            </option>
+          ))
+        }
+        {
+          openPrs.map((p) => (
+            <option value={p.id} class="bg-[var(--bg,#111)] text-[var(--fg,#fff)]">
+              {p.label}
+            </option>
+          ))
+        }
+      </select>
+    </label>
+
+    <span class="font-mono opacity-40">→</span>
+
+    <label class="inline-flex items-center gap-1.5">
+      <span class="font-mono text-[11px] opacity-55">Compare</span>
+      <select
+        data-diff-target
+        class="font-mono rounded-md border border-current/15 bg-transparent px-2.5 py-1 text-xs focus:outline-none"
+      >
+        {
+          openPrs.map((p) => (
+            <option value={p.id} class="bg-[var(--bg,#111)] text-[var(--fg,#fff)]">
+              {p.label}
+            </option>
+          ))
+        }
+        {
+          versions.map((v) => (
+            <option value={v.id} class="bg-[var(--bg,#111)] text-[var(--fg,#fff)]">
+              {v.label}
+            </option>
+          ))
+        }
+      </select>
+    </label>
+
+    <a
+      data-diff-pr-link
+      href="#"
+      target="_blank"
+      rel="noopener noreferrer"
+      class="font-mono hidden items-center gap-1 text-[11px] text-[var(--tn-fn,#477dfb)] underline underline-offset-2"
+    >
+      Open PR on GitHub ↗
+    </a>
+  </div>
+
+  <div
+    data-diff-output
+    class="overflow-x-auto rounded-lg border border-current/10 font-mono text-[12px] leading-6"
+  ></div>
+
+  <script type="application/json" data-artspec-diff-data set:html={payload} />
+</section>
+
+<script>
+  interface DiffSource {
+    id: string;
+    label: string;
+    kind: "version" | "pr";
+    status?: string;
+    url?: string;
+    rawEn?: string;
+    rawZh?: string;
+  }
+  interface InlineSpan {
+    type: "equal" | "add" | "del";
+    text: string;
+  }
+  interface DiffLine {
+    type: "equal" | "add" | "del";
+    oldLine?: number;
+    newLine?: number;
+    text: string;
+    spans?: InlineSpan[];
+  }
+
+  function lcs(a: string[], b: string[]): Uint32Array {
+    const m = a.length;
+    const n = b.length;
+    const cols = n + 1;
+    const dp = new Uint32Array((m + 1) * cols);
+    for (let i = m - 1; i >= 0; i--) {
+      const r = i * cols;
+      const nr = (i + 1) * cols;
+      const ai = a[i];
+      for (let j = n - 1; j >= 0; j--) {
+        if (ai === b[j]) dp[r + j] = dp[nr + j + 1]! + 1;
+        else dp[r + j] = dp[nr + j]! >= dp[r + j + 1]! ? dp[nr + j]! : dp[r + j + 1]!;
+      }
+    }
+    return dp;
+  }
+
+  function inlineSpans(oldStr: string, newStr: string) {
+    const re = /[\u4e00-\u9fff\u3040-\u30ff]|[A-Za-z0-9_]+|\s+|[^\sA-Za-z0-9_\u4e00-\u9fff\u3040-\u30ff]/g;
+    const a = oldStr.match(re) ?? [];
+    const b = newStr.match(re) ?? [];
+    if (a.length * b.length > 50000) {
+      return {
+        oldSpans: [{ type: "del" as const, text: oldStr }],
+        newSpans: [{ type: "add" as const, text: newStr }],
+      };
+    }
+    const dp = lcs(a, b);
+    const cols = b.length + 1;
+    const oldSpans: InlineSpan[] = [];
+    const newSpans: InlineSpan[] = [];
+    const push = (list: InlineSpan[], type: InlineSpan["type"], text: string) => {
+      const last = list[list.length - 1];
+      if (last && last.type === type) last.text += text;
+      else list.push({ type, text });
+    };
+    let i = 0,
+      j = 0;
+    while (i < a.length && j < b.length) {
+      if (a[i] === b[j]) {
+        push(oldSpans, "equal", a[i]!);
+        push(newSpans, "equal", b[j]!);
+        i++;
+        j++;
+      } else if (dp[(i + 1) * cols + j]! >= dp[i * cols + j + 1]!) {
+        push(oldSpans, "del", a[i++]!);
+      } else {
+        push(newSpans, "add", b[j++]!);
+      }
+    }
+    while (i < a.length) push(oldSpans, "del", a[i++]!);
+    while (j < b.length) push(newSpans, "add", b[j++]!);
+    return { oldSpans, newSpans };
+  }
+
+  function diffTexts(oldText: string, newText: string) {
+    const a = oldText.replace(/\r\n/g, "\n").split("\n");
+    const b = newText.replace(/\r\n/g, "\n").split("\n");
+    const dp = lcs(a, b);
+    const cols = b.length + 1;
+    const lines: DiffLine[] = [];
+    let i = 0,
+      j = 0,
+      oldNum = 1,
+      newNum = 1,
+      added = 0,
+      removed = 0;
+    while (i < a.length && j < b.length) {
+      if (a[i] === b[j]) {
+        lines.push({ type: "equal", oldLine: oldNum++, newLine: newNum++, text: a[i]! });
+        i++;
+        j++;
+      } else if (dp[(i + 1) * cols + j]! >= dp[i * cols + j + 1]!) {
+        lines.push({ type: "del", oldLine: oldNum++, text: a[i++]! });
+        removed++;
+      } else {
+        lines.push({ type: "add", newLine: newNum++, text: b[j++]! });
+        added++;
+      }
+    }
+    while (i < a.length) {
+      lines.push({ type: "del", oldLine: oldNum++, text: a[i++]! });
+      removed++;
+    }
+    while (j < b.length) {
+      lines.push({ type: "add", newLine: newNum++, text: b[j++]! });
+      added++;
+    }
+    let idx = 0;
+    while (idx < lines.length) {
+      if (lines[idx]!.type !== "del") {
+        idx++;
+        continue;
+      }
+      const ds = idx;
+      while (idx < lines.length && lines[idx]!.type === "del") idx++;
+      const as = idx;
+      while (idx < lines.length && lines[idx]!.type === "add") idx++;
+      const pair = Math.min(as - ds, idx - as);
+      for (let k = 0; k < pair; k++) {
+        const d = lines[ds + k]!;
+        const ad = lines[as + k]!;
+        const sp = inlineSpans(d.text, ad.text);
+        d.spans = sp.oldSpans;
+        ad.spans = sp.newSpans;
+      }
+    }
+    return { lines, added, removed };
+  }
+
+  function esc(s: string) {
+    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  const panel = document.querySelector<HTMLElement>("[data-artspec-diff-panel]");
+  const dataEl = panel?.querySelector<HTMLScriptElement>("[data-artspec-diff-data]");
+  if (panel && dataEl?.textContent) {
+    const { sources, defaultLang } = JSON.parse(dataEl.textContent) as {
+      sources: DiffSource[];
+      defaultLang: "en" | "zh";
+    };
+    const byId = new Map(sources.map((s) => [s.id, s]));
+    const versions = sources.filter((s) => s.kind === "version");
+    const openPrs = sources.filter((s) => s.kind === "pr");
+
+    const selBase = panel.querySelector<HTMLSelectElement>("[data-diff-base]")!;
+    const selTarget = panel.querySelector<HTMLSelectElement>("[data-diff-target]")!;
+    const statsEl = panel.querySelector<HTMLElement>("[data-diff-stats]")!;
+    const outputEl = panel.querySelector<HTMLElement>("[data-diff-output]")!;
+    const ctxBtn = panel.querySelector<HTMLButtonElement>("[data-diff-context-toggle]")!;
+    const closeBtn = panel.querySelector<HTMLButtonElement>("[data-diff-close]")!;
+    const prLink = panel.querySelector<HTMLAnchorElement>("[data-diff-pr-link]")!;
+
+    let activeLang: "en" | "zh" = defaultLang;
+    let contextOnly = true;
+
+    // Smart defaults: if open PR exists, compare latest version -> open PR; else prev version -> latest version
+    if (openPrs.length > 0 && versions.length > 0) {
+      selBase.value = versions[0]!.id;
+      selTarget.value = openPrs[0]!.id;
+    } else if (versions.length >= 2) {
+      selBase.value = versions[1]!.id;
+      selTarget.value = versions[0]!.id;
+    } else if (versions.length === 1) {
+      selBase.value = versions[0]!.id;
+      selTarget.value = versions[0]!.id;
+    }
+
+    function textOf(src: DiffSource | undefined): string {
+      if (!src) return "";
+      if (activeLang === "zh") return src.rawZh ?? src.rawEn ?? "";
+      return src.rawEn ?? src.rawZh ?? "";
+    }
+
+    function renderDiff() {
+      const baseSrc = byId.get(selBase.value);
+      const targetSrc = byId.get(selTarget.value);
+
+      if (targetSrc?.kind === "pr" && targetSrc.url) {
+        prLink.href = targetSrc.url;
+        prLink.classList.remove("hidden");
+        prLink.classList.add("inline-flex");
+      } else {
+        prLink.classList.add("hidden");
+        prLink.classList.remove("inline-flex");
+      }
+
+      const { lines, added, removed } = diffTexts(textOf(baseSrc), textOf(targetSrc));
+      statsEl.innerHTML = `<span class="text-emerald-500">+${added}</span> <span class="opacity-35">/</span> <span class="text-rose-500">-${removed}</span>`;
+      ctxBtn.textContent = contextOnly ? "Show full doc" : "Changes only";
+
+      if (added === 0 && removed === 0) {
+        outputEl.innerHTML = `<div class="px-4 py-6 text-center text-xs opacity-55">No differences between selected revisions.</div>`;
+        return;
+      }
+
+      const keep = new Uint8Array(lines.length);
+      if (!contextOnly) {
+        keep.fill(1);
+      } else {
+        const CTX = 3;
+        for (let i = 0; i < lines.length; i++) {
+          if (lines[i]!.type !== "equal") {
+            for (let k = Math.max(0, i - CTX); k <= Math.min(lines.length - 1, i + CTX); k++) {
+              keep[k] = 1;
+            }
+          }
+        }
+      }
+
+      const rows: string[] = [];
+      let i = 0;
+      while (i < lines.length) {
+        if (!keep[i]) {
+          let skipped = 0;
+          while (i < lines.length && !keep[i]) {
+            skipped++;
+            i++;
+          }
+          rows.push(
+            `<div class="border-y border-current/8 bg-current/[0.03] px-3 py-1 text-center text-[11px] opacity-45">··· ${skipped} unchanged line${skipped === 1 ? "" : "s"} ···</div>`,
+          );
+          continue;
+        }
+        const ln = lines[i]!;
+        const rowCls =
+          ln.type === "add"
+            ? "bg-emerald-500/12"
+            : ln.type === "del"
+              ? "bg-rose-500/12"
+              : "";
+        const sign = ln.type === "add" ? "+" : ln.type === "del" ? "-" : " ";
+        const signCls =
+          ln.type === "add"
+            ? "text-emerald-500"
+            : ln.type === "del"
+              ? "text-rose-500"
+              : "opacity-30";
+        const contentHtml = ln.spans
+          ? ln.spans
+              .map((sp) => {
+                const t = esc(sp.text);
+                if (sp.type === "add") return `<mark class="rounded-xs bg-emerald-500/30 text-inherit px-0.5">${t}</mark>`;
+                if (sp.type === "del") return `<mark class="rounded-xs bg-rose-500/30 text-inherit px-0.5">${t}</mark>`;
+                return t;
+              })
+              .join("")
+          : esc(ln.text);
+        rows.push(
+          `<div class="grid grid-cols-[2.5rem_2.5rem_1.25rem_minmax(0,1fr)] px-2 ${rowCls}">` +
+            `<span class="select-none pr-2 text-right text-[11px] opacity-35 tabular-nums">${ln.oldLine ?? ""}</span>` +
+            `<span class="select-none pr-2 text-right text-[11px] opacity-35 tabular-nums">${ln.newLine ?? ""}</span>` +
+            `<span class="select-none text-center ${signCls}">${sign}</span>` +
+            `<span class="whitespace-pre-wrap break-words">${contentHtml || "&nbsp;"}</span>` +
+            `</div>`,
+        );
+        i++;
+      }
+      outputEl.innerHTML = rows.join("");
+    }
+
+    selBase.addEventListener("change", renderDiff);
+    selTarget.addEventListener("change", renderDiff);
+    ctxBtn.addEventListener("click", () => {
+      contextOnly = !contextOnly;
+      renderDiff();
+    });
+
+    panel.querySelectorAll<HTMLButtonElement>("[data-diff-open-pr]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (versions.length > 0) selBase.value = versions[0]!.id;
+        selTarget.value = btn.dataset.diffOpenPr!;
+        renderDiff();
+      });
+    });
+
+    function setOpen(open: boolean) {
+      panel.classList.toggle("hidden", !open);
+      document.querySelectorAll<HTMLElement>("[data-artspec-reading-body]").forEach((el) => {
+        el.classList.toggle("hidden", open);
+      });
+      document.querySelectorAll<HTMLButtonElement>("[data-artspec-diff-trigger]").forEach((btn) => {
+        btn.setAttribute("aria-pressed", String(open));
+        btn.classList.toggle("border-[var(--tn-fn,#477dfb)]", open);
+        btn.classList.toggle("text-[var(--tn-fn,#477dfb)]", open);
+      });
+      if (open) renderDiff();
+    }
+
+    document.querySelectorAll<HTMLButtonElement>("[data-artspec-diff-trigger]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const isOpen = !panel.classList.contains("hidden");
+        setOpen(!isOpen);
+      });
+    });
+    closeBtn.addEventListener("click", () => setOpen(false));
+
+    window.addEventListener("artspec:lang-mode", (e: Event) => {
+      const mode = (e as CustomEvent<string>).detail;
+      if (mode === "zh") activeLang = "zh";
+      else if (mode === "en") activeLang = "en";
+      if (!panel.classList.contains("hidden")) renderDiff();
+    });
+  }
+</script>

@@ -4,10 +4,12 @@ import {
   buildRfcTree,
   checkRfcs,
   compareSemver,
+  computeLineDiff,
   computeRfcMeta,
   countRfcTreeEntries,
   extractRfcChanges,
   extractRfcHeaderFields,
+  extractRfcVersionSnapshots,
   isSemver,
   rfcLabelsFor,
   versionsOf,
@@ -254,4 +256,23 @@ test("extractRfcHeaderFields, latestPr, and extractRfcChanges link versions to P
   assert.equal(changes?.releases[0]?.date, "2026-11-29");
   assert.equal(changes?.releases[1]?.version, "v1.0.0");
   assert.equal(changes?.releases[1]?.prs.length, 0);
+});
+
+test("computeLineDiff computes added/removed counts and intra-line word spans", () => {
+  const diff = computeLineDiff(
+    "# RFC-0001\n\nOld summary line.\nKeep me.",
+    "# RFC-0001\n\nNew summary line.\nKeep me.\nAdded line.",
+  );
+  assert.equal(diff.removed, 1);
+  assert.equal(diff.added, 2);
+  const delLine = diff.lines.find((l) => l.type === "del");
+  const addLine = diff.lines.find((l) => l.type === "add");
+  assert.ok(delLine?.spans?.some((s) => s.type === "del" && s.text === "Old"));
+  assert.ok(addLine?.spans?.some((s) => s.type === "add" && s.text === "New"));
+});
+
+test("extractRfcVersionSnapshots walks real git history for RFC-0001", () => {
+  const snaps = extractRfcVersionSnapshots(process.cwd() + "/../..", "rfcs/RFC-0001-artspec-contract.md");
+  assert.ok(snaps.length >= 1);
+  assert.ok(snaps.some((s) => s.version === "v1.1.0"));
 });

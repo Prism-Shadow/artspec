@@ -1,8 +1,10 @@
 import {
   buildRfcTree,
+  compareSemver,
   computeRfcMeta,
   extractH1Title,
   extractRfcChanges,
+  extractRfcVersionSnapshots,
   readLocalRfcFiles,
   relatedRfcPrs,
   type RfcChangeRelease,
@@ -14,6 +16,7 @@ import {
 import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { prs as prRecords } from "virtual:artspec-rfc-prs";
+import type { RfcDiffSource } from "@artspec/ui-astro/RfcDiffPanel.astro";
 import type { RfcSidebarItem } from "@artspec/ui-astro/RfcShell.astro";
 
 export interface SiteRfcDoc {
@@ -30,6 +33,8 @@ export interface SiteRfcDoc {
   metaZh?: RfcMeta;
   changesEn: { heading: string; releases: RfcChangeRelease[] } | null;
   changesZh: { heading: string; releases: RfcChangeRelease[] } | null;
+  diffSources: RfcDiffSource[];
+  openPrCount: number;
   githubUrlEn: string;
   githubUrlZh?: string;
 }
@@ -59,6 +64,54 @@ export function loadSiteRfcs(): SiteRfcDoc[] {
     const changesEn = extractRfcChanges(rawEn, id, number, prRecords);
     const changesZh = rawZh ? extractRfcChanges(rawZh, id, number, prRecords) : null;
 
+    // Collect git version snapshots (newest-first) + active open/draft PR snapshots for Diff Mode
+    const snapsEn = extractRfcVersionSnapshots(repoRoot, `rfcs/${name}`);
+    const snapsZh = rawZh ? extractRfcVersionSnapshots(repoRoot, `rfcs/${zhName}`) : [];
+    const byVer = new Map<string, { version: string; date?: string; rawEn?: string; rawZh?: string }>();
+    for (const s of snapsEn) {
+      byVer.set(s.version, { version: s.version, ...(s.date ? { date: s.date } : {}), rawEn: s.raw });
+    }
+    for (const s of snapsZh) {
+      const cur = byVer.get(s.version);
+      if (cur) {
+        cur.rawZh = s.raw;
+        if (!cur.date && s.date) cur.date = s.date;
+      } else {
+        byVer.set(s.version, { version: s.version, ...(s.date ? { date: s.date } : {}), rawZh: s.raw });
+      }
+    }
+    const sortedVersions = [...byVer.values()].sort((a, b) => compareSemver(b.version, a.version));
+    const versionSources: RfcDiffSource[] = sortedVersions.map((v, idx) => ({
+      id: `ver:${v.version}`,
+      label: idx === 0 ? `${v.version} (current)` : v.date ? `${v.version} · ${v.date}` : v.version,
+      kind: "version",
+      ...(v.rawEn ? { rawEn: v.rawEn } : {}),
+      ...(v.rawZh ? { rawZh: v.rawZh } : {}),
+    }));
+
+    const openPrSources: RfcDiffSource[] = prRecords
+      .filter(
+        (pr) =>
+          (pr.status === "open" || pr.status === "draft") &&
+          (pr.rfcs ?? []).some((r) => (r.id === id || r.number === number) && (r.raw || r.rawZh)),
+      )
+      .sort((a, b) => b.number - a.number)
+      .map((pr) => {
+        const ref = pr.rfcs.find((r) => r.id === id || r.number === number)!;
+        const tag = pr.status === "draft" ? "Draft PR" : "Open PR";
+        return {
+          id: `pr:${pr.number}`,
+          label: `${tag} #${pr.number}${ref.version ? ` (${ref.version})` : ""} · ${pr.title}`,
+          kind: "pr",
+          status: pr.status,
+          url: pr.url,
+          ...(ref.raw ? { rawEn: ref.raw } : {}),
+          ...(ref.rawZh ? { rawZh: ref.rawZh } : {}),
+        };
+      });
+
+    const diffSources: RfcDiffSource[] = [...openPrSources, ...versionSources];
+
     docs.push({
       id,
       slug,
@@ -73,6 +126,8 @@ export function loadSiteRfcs(): SiteRfcDoc[] {
       ...(metaZh ? { metaZh } : {}),
       changesEn,
       changesZh,
+      diffSources,
+      openPrCount: openPrSources.length,
       githubUrlEn: `https://github.com/Prism-Shadow/artspec/blob/main/rfcs/${name}`,
       ...(rawZh ? { githubUrlZh: `https://github.com/Prism-Shadow/artspec/blob/main/rfcs/${zhName}` } : {}),
     });

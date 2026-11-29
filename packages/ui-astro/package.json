@@ -7,6 +7,8 @@
   "exports": {
     "./RfcMeta.astro": "./src/RfcMeta.astro",
     "./RfcChanges.astro": "./src/RfcChanges.astro",
+    "./RfcDiffPanel.astro": "./src/RfcDiffPanel.astro",
+    "./RfcBilingualReader.astro": "./src/RfcBilingualReader.astro",
     "./RfcIndex.astro": "./src/RfcIndex.astro",
     "./RfcShell.astro": "./src/RfcShell.astro",
     "./ChangelogTimeline.astro": "./src/ChangelogTimeline.astro"

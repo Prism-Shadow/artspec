@@ -8,6 +8,10 @@ export interface RfcPrDocRef {
   title: string;
   titleZh?: string;
   version?: string;
+  /** Raw Markdown at the PR head commit (populated for active `open`/`draft` PRs to power Diff Mode). */
+  raw?: string;
+  /** Raw Chinese Markdown at the PR head commit (populated for active `open`/`draft` PRs). */
+  rawZh?: string;
 }
 
 export interface RfcPrRecord {

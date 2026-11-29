@@ -78,7 +78,10 @@ const lEdit = labels.editOnGithub ?? "Edit this page on GitHub";
 const lViewMd = labels.viewMarkdown ?? "View as Markdown";
 ---
 
-<div class="mx-auto grid max-w-7xl lg:grid-cols-[15rem_minmax(0,1fr)] xl:grid-cols-[15rem_minmax(0,1fr)_14rem]">
+<div
+  data-artspec-shell-root
+  class="mx-auto grid max-w-7xl lg:grid-cols-[15rem_minmax(0,1fr)] xl:grid-cols-[15rem_minmax(0,1fr)_14rem]"
+>
   <!-- Left sticky RFC rail (desktop) -->
   <aside class="hidden border-r border-current/10 lg:block">
     <nav
@@ -154,11 +157,12 @@ const lViewMd = labels.viewMarkdown ?? "View as Markdown";
       </details>
     </div>
 
-    <article class="w-full max-w-3xl">
+    <article data-artspec-article class="w-full max-w-3xl transition-[max-width] duration-200">
       <header>
         <div class="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
-          <h1 class="text-3xl font-semibold tracking-tight text-balance">{title}</h1>
-          <div class="mt-1 flex shrink-0 items-center gap-2">
+          <h1 data-artspec-page-title class="text-3xl font-semibold tracking-tight text-balance">{title}</h1>
+          <div class="mt-1 flex flex-wrap shrink-0 items-center gap-2">
+            <slot name="toolbar" />
             {
               altLangHref && altLangLabel && (
                 <a
@@ -199,10 +203,11 @@ const lViewMd = labels.viewMarkdown ?? "View as Markdown";
         </div>
 
         {description && <p class="mt-3 text-[15px] leading-relaxed opacity-65">{description}</p>}
-        {sourcePath && <p class="font-mono mt-2 text-xs opacity-45">{sourcePath}</p>}
+        {sourcePath && <p data-artspec-source-path class="font-mono mt-2 text-xs opacity-45">{sourcePath}</p>}
+        <slot name="meta" />
         {
           meta && (
-            <div class="mt-4">
+            <div class="mt-4" data-artspec-default-meta>
               <RfcMetaBar meta={meta} labels={labels.meta} />
             </div>
           )
@@ -267,7 +272,7 @@ const lViewMd = labels.viewMarkdown ?? "View as Markdown";
   </div>
 
   <!-- Right sticky "On this page" TOC -->
-  <aside class="hidden xl:block">
+  <aside data-artspec-toc-aside class="hidden xl:block">
     {
       tocHeadings.length > 0 && (
         <nav

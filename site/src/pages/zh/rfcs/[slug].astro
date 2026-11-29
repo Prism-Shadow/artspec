@@ -1,16 +1,6 @@
 ---
-import SiteLayout from "../../../layouts/SiteLayout.astro";
-import RfcShell from "@artspec/ui-astro/RfcShell.astro";
-import RfcChanges from "@artspec/ui-astro/RfcChanges.astro";
-import {
-  buildRfcSidebar,
-  loadSiteRfcs,
-  pagerForRfc,
-  shortRfcNumber,
-  withBase,
-  type SiteRfcDoc,
-} from "../../../lib/rfcs";
-import { extractTocHeadings, renderRfcMarkdown } from "../../../lib/markdown";
+import RfcDocView from "../../../components/RfcDocView.astro";
+import { loadSiteRfcs, type SiteRfcDoc } from "../../../lib/rfcs";
 
 export function getStaticPaths() {
   return loadSiteRfcs()
@@ -26,49 +16,6 @@ interface Props {
 }
 
 const { doc } = Astro.props;
-const allDocs = loadSiteRfcs();
-const sidebarItems = buildRfcSidebar(allDocs, "zh", doc.id);
-const pager = pagerForRfc(sidebarItems, doc.id);
-const raw = doc.rawZh ?? doc.rawEn;
-const title = doc.titleZh ?? doc.titleEn;
-const changes = doc.changesZh ?? doc.changesEn;
-const html = renderRfcMarkdown(raw, {
-  stripHeaderFields: true,
-  stripChangesSection: Boolean(changes && changes.releases.length > 0),
-});
-const tocHeadings = extractTocHeadings(raw);
 ---
 
-<SiteLayout title={`${doc.number} ${title} — ArtificialSpectrum`} lang="zh" active="rfcs">
-  <RfcShell
-    title={`${doc.number} ${title}`}
-    sourcePath={`rfcs/${doc.fileNameZh ?? doc.fileNameEn}`}
-    editHref={doc.githubUrlZh ?? doc.githubUrlEn}
-    markdownHref={withBase(`zh/rfcs/${doc.slug}.md`)}
-    altLangHref={withBase(`rfcs/${doc.slug}/`)}
-    altLangLabel="English"
-    meta={doc.metaZh ?? doc.meta}
-    sidebarTitle="RFCs"
-    sidebarItems={sidebarItems}
-    mobileLabel={`${shortRfcNumber(doc.number)} ${title}`}
-    tocHeadings={tocHeadings}
-    previous={pager.previous}
-    next={pager.next}
-    labels={{
-      onThisPage: "本页目录",
-      copyMarkdown: "复制 Markdown",
-      copied: "已复制",
-      copyFailed: "复制失败",
-      previous: "上一篇",
-      next: "下一篇",
-      editOnGithub: "在 GitHub 上编辑此页",
-      viewMarkdown: "查看 Markdown 原文",
-      meta: { version: "版本", updated: "更新日期", latestPr: "最新 PR", noPrs: "—" },
-    }}
-  >
-    <div class="artspec-prose mt-6" set:html={html} />
-    {changes && changes.releases.length > 0 && (
-      <RfcChanges heading={changes.heading} releases={changes.releases} />
-    )}
-  </RfcShell>
-</SiteLayout>
+<RfcDocView doc={doc} defaultLang="zh" />

@@ -72,7 +72,7 @@ function fetchBlobMetadata(
   items: { key: string; oid: string; path: string }[],
   changesHeadings: readonly string[],
   graphql: GraphqlRunner,
-): Map<string, { title?: string; version?: string }> {
+): Map<string, { title?: string; version?: string; raw?: string }> {
   if (items.length === 0) return new Map();
   const aliases = items
     .map(
@@ -87,12 +87,12 @@ function fetchBlobMetadata(
 }`;
   const data = graphql(query);
   const repo = (data.repository ?? {}) as Record<string, { text?: string } | undefined>;
-  const result = new Map<string, { title?: string; version?: string }>();
+  const result = new Map<string, { title?: string; version?: string; raw?: string }>();
   items.forEach((item, idx) => {
     const text = repo[`b_${idx}`]?.text;
     const h1 = extractH1Title(text);
     const version = text ? rfcDocVersion(text, changesHeadings) : undefined;
-    if (h1 || version) result.set(item.key, { title: h1, version });
+    if (h1 || version || text) result.set(item.key, { title: h1, version, ...(text ? { raw: text } : {}) });
   });
   return result;
 }
@@ -188,12 +188,15 @@ export function hydratePrRecords(
           override?.title ?? enMeta?.title ?? `${number} ${id.replace(new RegExp(`^${number}-`), "")}`;
         const titleZh = override?.titleZh ?? zhMeta?.title;
         const version = enMeta?.version ?? zhMeta?.version;
+        const isOpenOrDraft = record.status === "open" || record.status === "draft";
         return {
           id,
           number,
           title,
           ...(titleZh ? { titleZh } : {}),
           ...(version ? { version } : {}),
+          ...(isOpenOrDraft && enMeta?.raw ? { raw: enMeta.raw } : {}),
+          ...(isOpenOrDraft && zhMeta?.raw ? { rawZh: zhMeta.raw } : {}),
         };
       });
       return { ...record, rfcs };

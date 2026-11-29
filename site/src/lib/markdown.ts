@@ -1,3 +1,4 @@
+import type { BilingualPair } from "@artspec/ui-astro/RfcBilingualReader.astro";
 import { withBase } from "./rfcs";
 
 function escapeHtml(text: string): string {
@@ -80,10 +81,10 @@ export interface RenderRfcMarkdownOptions {
 }
 
 /**
- * Render an RFC Markdown document to HTML, stripping HTML comments, the leading H1
- * (rendered separately in the page header), and top-level sibling language switcher link.
+ * Render an RFC Markdown document into an array of top-level HTML blocks, stripping HTML comments,
+ * the leading H1, and optional header fields / Changes section.
  */
-export function renderRfcMarkdown(raw: string, options: RenderRfcMarkdownOptions = {}): string {
+export function renderRfcBlocks(raw: string, options: RenderRfcMarkdownOptions = {}): string[] {
   let cleaned = raw.replace(/\r\n/g, "\n").replace(/<!--[\s\S]*?-->/g, "");
   if (options.stripChangesSection) {
     const m = /^##\s+(?:Changes|变更记录)\s*$/m.exec(cleaned);
@@ -216,5 +217,52 @@ export function renderRfcMarkdown(raw: string, options: RenderRfcMarkdownOptions
     out.push(`<p>${renderInline(pLines.join(" "))}</p>`);
   }
 
-  return out.join("\n");
+  return out;
+}
+
+export function renderRfcMarkdown(raw: string, options: RenderRfcMarkdownOptions = {}): string {
+  return renderRfcBlocks(raw, options).join("\n");
+}
+
+function splitIntoSections(blocks: readonly string[]): string[][] {
+  const sections: string[][] = [];
+  let cur: string[] = [];
+  for (const b of blocks) {
+    if (/^<h2[\s>]/i.test(b) && cur.length > 0) {
+      sections.push(cur);
+      cur = [b];
+    } else {
+      cur.push(b);
+    }
+  }
+  if (cur.length > 0) sections.push(cur);
+  return sections;
+}
+
+/**
+ * Align English and Chinese HTML blocks section-by-section (snapping on every `<h2>`)
+ * for W3C-style parallel bilingual rendering.
+ */
+export function alignBilingualBlocks(
+  enBlocks: readonly string[],
+  zhBlocks: readonly string[],
+): BilingualPair[] {
+  const enSecs = splitIntoSections(enBlocks);
+  const zhSecs = splitIntoSections(zhBlocks);
+  const count = Math.max(enSecs.length, zhSecs.length);
+  const pairs: BilingualPair[] = [];
+
+  for (let s = 0; s < count; s++) {
+    const eb = enSecs[s] ?? [];
+    const zb = zhSecs[s] ?? [];
+    const rows = Math.max(eb.length, zb.length);
+    for (let r = 0; r < rows; r++) {
+      pairs.push({
+        isSectionStart: s > 0 && r === 0,
+        enHtml: eb[r] ?? "",
+        zhHtml: zb[r] ?? "",
+      });
+    }
+  }
+  return pairs;
 }

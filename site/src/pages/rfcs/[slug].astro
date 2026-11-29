@@ -1,16 +1,6 @@
 ---
-import SiteLayout from "../../layouts/SiteLayout.astro";
-import RfcShell from "@artspec/ui-astro/RfcShell.astro";
-import RfcChanges from "@artspec/ui-astro/RfcChanges.astro";
-import {
-  buildRfcSidebar,
-  loadSiteRfcs,
-  pagerForRfc,
-  shortRfcNumber,
-  withBase,
-  type SiteRfcDoc,
-} from "../../lib/rfcs";
-import { extractTocHeadings, renderRfcMarkdown } from "../../lib/markdown";
+import RfcDocView from "../../components/RfcDocView.astro";
+import { loadSiteRfcs, type SiteRfcDoc } from "../../lib/rfcs";
 
 export function getStaticPaths() {
   return loadSiteRfcs().map((doc) => ({
@@ -24,36 +14,6 @@ interface Props {
 }
 
 const { doc } = Astro.props;
-const allDocs = loadSiteRfcs();
-const sidebarItems = buildRfcSidebar(allDocs, "en", doc.id);
-const pager = pagerForRfc(sidebarItems, doc.id);
-const changes = doc.changesEn;
-const html = renderRfcMarkdown(doc.rawEn, {
-  stripHeaderFields: true,
-  stripChangesSection: Boolean(changes && changes.releases.length > 0),
-});
-const tocHeadings = extractTocHeadings(doc.rawEn);
 ---
 
-<SiteLayout title={`${doc.number} ${doc.titleEn} — ArtificialSpectrum`} active="rfcs">
-  <RfcShell
-    title={`${doc.number} ${doc.titleEn}`}
-    sourcePath={`rfcs/${doc.fileNameEn}`}
-    editHref={doc.githubUrlEn}
-    markdownHref={withBase(`rfcs/${doc.slug}.md`)}
-    altLangHref={doc.rawZh ? withBase(`zh/rfcs/${doc.slug}/`) : undefined}
-    altLangLabel={doc.rawZh ? "中文版" : undefined}
-    meta={doc.meta}
-    sidebarTitle="RFCs"
-    sidebarItems={sidebarItems}
-    mobileLabel={`${shortRfcNumber(doc.number)} ${doc.titleEn}`}
-    tocHeadings={tocHeadings}
-    previous={pager.previous}
-    next={pager.next}
-  >
-    <div class="artspec-prose mt-6" set:html={html} />
-    {changes && changes.releases.length > 0 && (
-      <RfcChanges heading={changes.heading} releases={changes.releases} />
-    )}
-  </RfcShell>
-</SiteLayout>
+<RfcDocView doc={doc} defaultLang="en" />
