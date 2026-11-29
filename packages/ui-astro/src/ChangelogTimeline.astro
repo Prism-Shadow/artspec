@@ -35,9 +35,9 @@ const { releases, lang = "en" } = Astro.props;
                   </div>
                 </div>
                 {entry.lead && <p class="text-xs leading-relaxed opacity-65">{entry.lead}</p>}
-                <div class="flex flex-wrap items-center gap-2 pt-0.5 font-mono text-[10.5px] opacity-50">
+                <div class="flex flex-wrap items-center gap-1.5 pt-1 font-mono text-[10.5px] opacity-60">
                   {entry.meta.scopes.map((s) => (
-                    <span>`{s}`</span>
+                    <span class="rounded border border-current/15 px-1.5 py-0.5">{s}</span>
                   ))}
                   {entry.meta.prs.map((pr) => (
                     <a href={pr.url} target="_blank" rel="noopener noreferrer" class="underline hover:opacity-100">

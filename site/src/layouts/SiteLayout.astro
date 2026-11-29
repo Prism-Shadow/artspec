@@ -1,0 +1,108 @@
+---
+import "../styles/global.css";
+import { withBase } from "../lib/rfcs";
+
+export interface Props {
+  title: string;
+  lang?: "en" | "zh";
+  showHeader?: boolean;
+  active?: "home" | "rfcs" | "changelog";
+}
+
+const { title, lang = "en", showHeader = true, active } = Astro.props;
+---
+
+<!doctype html>
+<html lang={lang}>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>{title}</title>
+    <script is:inline>
+      try {
+        if (localStorage.getItem("artspec-theme") === "light") {
+          document.documentElement.classList.add("light");
+        }
+      } catch {}
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@300;400;500;600&display=swap"
+      rel="stylesheet"
+    />
+  </head>
+  <body class="min-h-screen antialiased">
+    {
+      showHeader && (
+        <header class="border-b border-current/10">
+          <div class="mx-auto flex max-w-5xl items-center justify-between px-6 py-5 text-[11px] font-mono uppercase tracking-[0.22em] sm:px-10">
+            <a href={withBase("")} class="flex items-center gap-2.5 opacity-80 transition-opacity hover:opacity-100">
+              <svg width="20" height="18" viewBox="0 0 28 24" fill="none" aria-hidden="true">
+                <path d="M1 12 C7 12, 10 4, 17 4 C22 4, 24 7, 27 9" stroke="currentColor" stroke-width="0.95" stroke-opacity="0.78" stroke-linecap="round" />
+                <path d="M14.5 12 C16.8 9.2, 20.5 9.2, 27 12" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" />
+                <path d="M1 16 C7 16, 11 20, 18 19 C22 18.5, 24.5 16.5, 27 15" stroke="currentColor" stroke-width="0.85" stroke-opacity="0.48" stroke-linecap="round" />
+              </svg>
+              <span>Prism-Shadow / artspec</span>
+            </a>
+
+            <nav class="flex items-center gap-5">
+              <a
+                href={withBase("rfcs/")}
+                class={active === "rfcs" ? "opacity-100" : "opacity-55 transition-opacity hover:opacity-100"}
+              >
+                RFCs
+              </a>
+              <a
+                href={withBase("changelog/")}
+                class={active === "changelog" ? "opacity-100" : "opacity-55 transition-opacity hover:opacity-100"}
+              >
+                Changelog
+              </a>
+              <a
+                href="https://github.com/Prism-Shadow/artspec"
+                target="_blank"
+                rel="noopener noreferrer"
+                class="opacity-55 transition-opacity hover:opacity-100"
+              >
+                GitHub
+              </a>
+              <button
+                id="btn-theme-global"
+                type="button"
+                class="cursor-pointer rounded border border-current/20 px-2 py-0.5 text-[10px] opacity-70 transition-opacity hover:opacity-100"
+              >
+                Light
+              </button>
+            </nav>
+          </div>
+        </header>
+      )
+    }
+
+    <slot />
+
+    <footer class="mx-auto flex max-w-6xl items-center justify-between border-t border-current/10 px-6 py-8 font-mono text-[11px] opacity-45 sm:px-10">
+      <span>ArtificialSpectrum · Prism-Shadow</span>
+      <span>Apache-2.0 License</span>
+    </footer>
+
+    <script is:inline>
+      (function () {
+        const btn = document.getElementById("btn-theme-global");
+        if (!btn) return;
+        const sync = () => {
+          btn.textContent = document.documentElement.classList.contains("light") ? "Dark" : "Light";
+        };
+        sync();
+        btn.addEventListener("click", () => {
+          const isLight = document.documentElement.classList.toggle("light");
+          try {
+            localStorage.setItem("artspec-theme", isLight ? "light" : "dark");
+          } catch {}
+          sync();
+        });
+      })();
+    </script>
+  </body>
+</html>

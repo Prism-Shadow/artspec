@@ -1,0 +1,49 @@
+---
+import SiteLayout from "../../layouts/SiteLayout.astro";
+import ChangelogTimeline from "@artspec/ui-astro/ChangelogTimeline.astro";
+import { releases } from "virtual:artspec-changelog";
+---
+
+<SiteLayout title="Changelog — ArtificialSpectrum (artspec)" active="changelog">
+  <main class="mx-auto max-w-4xl space-y-10 px-6 py-14 sm:px-10">
+    <div class="flex flex-wrap items-end justify-between gap-4 border-b border-current/10 pb-6">
+      <div class="space-y-2">
+        <div class="font-mono text-[11px] uppercase tracking-[0.20em] opacity-45">Release History</div>
+        <h1 class="text-3xl font-light tracking-tight">Changelog</h1>
+        <p class="max-w-2xl text-sm font-light leading-relaxed opacity-65">
+          Zero-conflict per-change entries under <code class="font-mono">changelog/unreleased/</code>, frozen into version directories on release.
+        </p>
+      </div>
+      <div class="inline-flex rounded border border-current/15 p-0.5 font-mono text-[11px]">
+        <button id="cl-en" type="button" class="cursor-pointer rounded px-2.5 py-1 bg-current/12 opacity-100">EN</button>
+        <button id="cl-zh" type="button" class="cursor-pointer rounded px-2.5 py-1 opacity-55">中文</button>
+      </div>
+    </div>
+
+    <div id="panel-en">
+      <ChangelogTimeline releases={releases} lang="en" />
+    </div>
+    <div id="panel-zh" class="hidden">
+      <ChangelogTimeline releases={releases} lang="zh" />
+    </div>
+  </main>
+
+  <script is:inline>
+    (function () {
+      const btnEn = document.getElementById("cl-en");
+      const btnZh = document.getElementById("cl-zh");
+      const pEn = document.getElementById("panel-en");
+      const pZh = document.getElementById("panel-zh");
+      if (!btnEn || !btnZh || !pEn || !pZh) return;
+      function setLang(l) {
+        const isZh = l === "zh";
+        pEn.classList.toggle("hidden", isZh);
+        pZh.classList.toggle("hidden", !isZh);
+        btnEn.className = `cursor-pointer rounded px-2.5 py-1 ${isZh ? "opacity-55" : "bg-current/12 opacity-100"}`;
+        btnZh.className = `cursor-pointer rounded px-2.5 py-1 ${isZh ? "bg-current/12 opacity-100" : "opacity-55"}`;
+      }
+      btnEn.addEventListener("click", () => setLang("en"));
+      btnZh.addEventListener("click", () => setLang("zh"));
+    })();
+  </script>
+</SiteLayout>

@@ -1,0 +1,169 @@
+import { withBase } from "./rfcs";
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function rewriteHref(href: string): string {
+  const zhRfc = /^(?:\.\/)?(RFC-\d{4}-[a-z0-9-]+)\.zh\.md$/i.exec(href);
+  if (zhRfc) return withBase(`zh/rfcs/${zhRfc[1]!.toLowerCase()}/`);
+  const enRfc = /^(?:\.\/)?(RFC-\d{4}-[a-z0-9-]+)\.md$/i.exec(href);
+  if (enRfc) return withBase(`rfcs/${enRfc[1]!.toLowerCase()}/`);
+  return href;
+}
+
+function renderInline(raw: string): string {
+  const tokens: string[] = [];
+  const placeholder = (html: string) => {
+    const id = tokens.length;
+    tokens.push(html);
+    return `\u0000${id}\u0000`;
+  };
+
+  let s = raw.replace(/`([^`]+)`/g, (_, code: string) => placeholder(`<code>${escapeHtml(code)}</code>`));
+  s = escapeHtml(s);
+  s = s.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label: string, url: string) => {
+    const target = rewriteHref(url);
+    const ext = /^https?:\/\//.test(target);
+    const attrs = ext ? ' target="_blank" rel="noopener noreferrer"' : "";
+    return placeholder(`<a href="${escapeHtml(target)}"${attrs}>${label}</a>`);
+  });
+  s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+  s = s.replace(/(^|[^*])\*([^*]+)\*(?!\*)/g, "$1<em>$2</em>");
+  return s.replace(/\u0000(\d+)\u0000/g, (_, idx: string) => tokens[Number(idx)] ?? "");
+}
+
+function slugifyHeading(text: string): string {
+  return text
+    .toLowerCase()
+    .replace(/[`*_~]/g, "")
+    .replace(/[^\p{L}\p{N}\s-]/gu, "")
+    .trim()
+    .replace(/\s+/g, "-");
+}
+
+/**
+ * Render an RFC Markdown document to HTML, stripping HTML comments, the leading H1
+ * (rendered separately in the page header), and top-level sibling language switcher link.
+ */
+export function renderRfcMarkdown(raw: string): string {
+  const cleaned = raw.replace(/\r\n/g, "\n").replace(/<!--[\s\S]*?-->/g, "");
+  const lines = cleaned.split("\n");
+  const out: string[] = [];
+  let i = 0;
+
+  // Skip leading blank lines, leading H1, and optional sibling language switcher line
+  while (i < lines.length && lines[i]!.trim() === "") i++;
+  if (i < lines.length && /^#\s+/.test(lines[i]!)) i++;
+  while (i < lines.length && lines[i]!.trim() === "") i++;
+  if (i < lines.length && /^\[(?:中文版|English)\]\(RFC-[^)]+\.md\)\s*$/.test(lines[i]!.trim())) {
+    i++;
+  }
+
+  while (i < lines.length) {
+    const line = lines[i]!;
+    const trimmed = line.trim();
+
+    if (trimmed === "") {
+      i++;
+      continue;
+    }
+
+    // Fenced code block
+    if (/^```/.test(trimmed)) {
+      const codeLines: string[] = [];
+      i++;
+      while (i < lines.length && !/^```/.test(lines[i]!.trim())) {
+        codeLines.push(lines[i]!);
+        i++;
+      }
+      if (i < lines.length) i++;
+      out.push(`<pre><code>${escapeHtml(codeLines.join("\n"))}</code></pre>`);
+      continue;
+    }
+
+    // Headings (##, ###, ####)
+    const hMatch = /^(#{2,4})\s+(.+)$/.exec(trimmed);
+    if (hMatch) {
+      const level = hMatch[1]!.length;
+      const text = hMatch[2]!.trim();
+      const id = slugifyHeading(text);
+      out.push(`<h${level} id="${escapeHtml(id)}">${renderInline(text)}</h${level}>`);
+      i++;
+      continue;
+    }
+
+    // Blockquote
+    if (/^>\s?/.test(trimmed)) {
+      const qLines: string[] = [];
+      while (i < lines.length && /^>\s?/.test(lines[i]!.trim())) {
+        qLines.push(lines[i]!.trim().replace(/^>\s?/, ""));
+        i++;
+      }
+      out.push(`<blockquote><p>${renderInline(qLines.join(" "))}</p></blockquote>`);
+      continue;
+    }
+
+    // Table
+    if (trimmed.includes("|") && i + 1 < lines.length && /^\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1]!.trim())) {
+      const splitRow = (r: string) =>
+        r
+          .trim()
+          .replace(/^\|/, "")
+          .replace(/\|$/, "")
+          .split("|")
+          .map((c) => c.trim());
+      const headers = splitRow(line);
+      i += 2;
+      const rows: string[][] = [];
+      while (i < lines.length && lines[i]!.trim().includes("|") && lines[i]!.trim() !== "") {
+        rows.push(splitRow(lines[i]!));
+        i++;
+      }
+      const thead = `<thead><tr>${headers.map((h) => `<th>${renderInline(h)}</th>`).join("")}</tr></thead>`;
+      const tbody = `<tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${renderInline(c)}</td>`).join("")}</tr>`).join("")}</tbody>`;
+      out.push(`<table>${thead}${tbody}</table>`);
+      continue;
+    }
+
+    // Unordered list
+    if (/^[-*]\s+/.test(trimmed)) {
+      const items: string[] = [];
+      while (i < lines.length && /^[-*]\s+/.test(lines[i]!.trim())) {
+        items.push(`<li>${renderInline(lines[i]!.trim().replace(/^[-*]\s+/, ""))}</li>`);
+        i++;
+      }
+      out.push(`<ul>${items.join("")}</ul>`);
+      continue;
+    }
+
+    // Ordered list
+    if (/^\d+\.\s+/.test(trimmed)) {
+      const items: string[] = [];
+      while (i < lines.length && /^\d+\.\s+/.test(lines[i]!.trim())) {
+        items.push(`<li>${renderInline(lines[i]!.trim().replace(/^\d+\.\s+/, ""))}</li>`);
+        i++;
+      }
+      out.push(`<ol>${items.join("")}</ol>`);
+      continue;
+    }
+
+    // Paragraph
+    const pLines: string[] = [];
+    while (
+      i < lines.length &&
+      lines[i]!.trim() !== "" &&
+      !/^(#{2,4}\s+|```|>\s?|[-*]\s+|\d+\.\s+)/.test(lines[i]!.trim())
+    ) {
+      pLines.push(lines[i]!.trim());
+      i++;
+    }
+    out.push(`<p>${renderInline(pLines.join(" "))}</p>`);
+  }
+
+  return out.join("\n");
+}

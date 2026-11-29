@@ -1,94 +1,64 @@
 ---
-import "../styles/global.css";
+import SiteLayout from "../layouts/SiteLayout.astro";
 import CosmicHero from "../components/CosmicHero.astro";
 import RfcIndex from "@artspec/ui-astro/RfcIndex.astro";
 import ChangelogTimeline from "@artspec/ui-astro/ChangelogTimeline.astro";
-import { buildRfcTree, computeRfcMeta, extractH1Title, readLocalRfcFiles } from "artspec";
-import { prs as prRecords } from "virtual:artspec-rfc-prs";
 import { releases } from "virtual:artspec-changelog";
-import { resolve } from "node:path";
+import { buildSiteRfcTree, loadSiteRfcs, withBase } from "../lib/rfcs";
 
-const repoRoot = resolve(process.cwd(), "..");
-const rfcFiles = readLocalRfcFiles(repoRoot, "rfcs");
-
-const rfcRows = [...rfcFiles.entries()]
-  .filter(([name]) => /^RFC-\d{4}-[a-z0-9-]+\.md$/.test(name))
-  .map(([name, raw]) => {
-    const id = name.replace(/\.md$/, "");
-    const number = id.match(/^RFC-\d{4}/)?.[0] ?? id;
-    const title = (extractH1Title(raw) ?? id).replace(/^RFC-\d{4}\s+/, "");
-    const meta = computeRfcMeta(id, number, raw, prRecords);
-    return {
-      id,
-      number,
-      title,
-      href: `https://github.com/Prism-Shadow/artspec/blob/main/rfcs/${name}`,
-      external: true,
-      status: "merged" as const,
-      version: meta.version,
-      updatedAt: meta.updatedAt,
-      prs: meta.prs,
-      openEditions: [],
-    };
-  });
-
-const rfcTree = buildRfcTree(rfcRows, { landed: "Landed", drafts: "In Discussion" });
+const rfcDocs = loadSiteRfcs();
+const rfcTree = buildSiteRfcTree(rfcDocs, "en");
 ---
 
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ArtificialSpectrum (artspec) — Agent-native RFCs &amp; Zero-Conflict Changelogs</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Space+Grotesk:wght@300;400;500;600&display=swap"
-      rel="stylesheet"
-    />
-  </head>
-  <body class="min-h-screen antialiased">
-    <CosmicHero />
+<SiteLayout
+  title="ArtificialSpectrum (artspec) — Agent-native RFCs & Zero-Conflict Changelogs"
+  showHeader={false}
+  active="home"
+>
+  <CosmicHero />
 
-    <main class="mx-auto max-w-6xl space-y-20 px-6 py-16 sm:px-10">
-      <!-- Quick Start -->
-      <section class="grid grid-cols-1 gap-10 border-b border-current/10 pb-16 md:grid-cols-2">
-        <div class="space-y-3">
-          <div class="font-mono text-[11px] uppercase tracking-[0.20em] opacity-45">01 · Adopt in 60 seconds</div>
-          <h2 class="text-2xl font-light tracking-tight">One config file across every repo.</h2>
-          <p class="text-sm font-light leading-relaxed opacity-65">
-            Declare your prefix (<code class="font-mono">RFC</code> or <code class="font-mono">PRFC</code>), languages
-            (<code class="font-mono">["en"]</code> or <code class="font-mono">["en", "zh"]</code>), and CI conventions once in
-            <code class="font-mono">artspec.config.json</code>. Zero copied scripts.
-          </p>
-        </div>
-        <div class="raw-block no-scrollbar rounded-md p-4 font-mono text-xs leading-relaxed overflow-x-auto">
-          <div><span style="color:var(--tn-muted)"># Scaffold config, rfcs/, changelog/, and workflows</span></div>
-          <div><span style="color:var(--tn-fn)">npx</span> <span style="color:var(--tn-cyan)">artspec</span> <span style="color:var(--tn-kw)">init</span> <span style="color:var(--tn-muted)">--repo</span> <span style="color:var(--tn-str)">OWNER/REPO</span></div>
-          <div class="mt-2"><span style="color:var(--tn-muted)"># Run the exact checks CI enforces</span></div>
-          <div><span style="color:var(--tn-fn)">npx</span> <span style="color:var(--tn-cyan)">artspec</span> <span style="color:var(--tn-kw)">check-rfcs</span> <span style="color:var(--tn-muted)">--base</span> <span style="color:var(--tn-str)">origin/main</span></div>
-          <div><span style="color:var(--tn-fn)">npx</span> <span style="color:var(--tn-cyan)">artspec</span> <span style="color:var(--tn-kw)">check-changelog</span> <span style="color:var(--tn-muted)">--base</span> <span style="color:var(--tn-str)">origin/main</span></div>
-        </div>
-      </section>
+  <main class="mx-auto max-w-6xl space-y-20 px-6 py-16 sm:px-10">
+    <!-- Quick Start -->
+    <section class="grid grid-cols-1 gap-10 border-b border-current/10 pb-16 md:grid-cols-2">
+      <div class="space-y-3">
+        <div class="font-mono text-[11px] uppercase tracking-[0.20em] opacity-45">01 · Adopt in 60 seconds</div>
+        <h2 class="text-2xl font-light tracking-tight">One config file across every repo.</h2>
+        <p class="text-sm font-light leading-relaxed opacity-65">
+          Declare your prefix (<code class="font-mono">RFC</code> or <code class="font-mono">PRFC</code>), languages
+          (<code class="font-mono">["en"]</code> or <code class="font-mono">["en", "zh"]</code>), and CI conventions once in
+          <code class="font-mono">artspec.config.json</code>. Zero copied scripts.
+        </p>
+      </div>
+      <div class="raw-block no-scrollbar rounded-md p-4 font-mono text-xs leading-relaxed overflow-x-auto">
+        <div><span style="color:var(--tn-muted)"># Scaffold config, rfcs/, changelog/, and workflows</span></div>
+        <div><span style="color:var(--tn-fn)">npx</span> <span style="color:var(--tn-cyan)">artspec</span> <span style="color:var(--tn-kw)">init</span> <span style="color:var(--tn-muted)">--repo</span> <span style="color:var(--tn-str)">OWNER/REPO</span></div>
+        <div class="mt-2"><span style="color:var(--tn-muted)"># Run the exact checks CI enforces</span></div>
+        <div><span style="color:var(--tn-fn)">npx</span> <span style="color:var(--tn-cyan)">artspec</span> <span style="color:var(--tn-kw)">check-rfcs</span> <span style="color:var(--tn-muted)">--base</span> <span style="color:var(--tn-str)">origin/main</span></div>
+        <div><span style="color:var(--tn-fn)">npx</span> <span style="color:var(--tn-cyan)">artspec</span> <span style="color:var(--tn-kw)">check-changelog</span> <span style="color:var(--tn-muted)">--base</span> <span style="color:var(--tn-str)">origin/main</span></div>
+      </div>
+    </section>
 
-      <!-- Live Dogfooding Showcase -->
-      <section class="grid grid-cols-1 gap-14 md:grid-cols-2">
-        <div id="rfcs">
-          <RfcIndex tree={rfcTree} heading="Dogfooded RFCs" />
+    <!-- Live RFCs & Changelog -->
+    <section class="grid grid-cols-1 gap-14 md:grid-cols-2">
+      <div id="rfcs" class="space-y-6">
+        <div class="flex items-baseline justify-between">
+          <h2 class="text-lg font-medium tracking-tight">RFCs</h2>
+          <a href={withBase("rfcs/")} class="font-mono text-xs opacity-55 transition-opacity hover:opacity-100">
+            All RFCs →
+          </a>
         </div>
-        <div id="changelog">
-          <div class="mb-6">
-            <h2 class="text-lg font-medium tracking-tight">Dogfooded Changelog</h2>
-          </div>
-          <ChangelogTimeline releases={releases} lang="en" />
-        </div>
-      </section>
-    </main>
+        <RfcIndex tree={rfcTree} heading="" />
+      </div>
 
-    <footer class="mx-auto flex max-w-6xl items-center justify-between border-t border-current/10 px-6 py-8 font-mono text-[11px] opacity-45 sm:px-10">
-      <span>ArtificialSpectrum · Prism-Shadow</span>
-      <span>Apache-2.0 License</span>
-    </footer>
-  </body>
-</html>
+      <div id="changelog" class="space-y-6">
+        <div class="flex items-baseline justify-between">
+          <h2 class="text-lg font-medium tracking-tight">Changelog</h2>
+          <a href={withBase("changelog/")} class="font-mono text-xs opacity-55 transition-opacity hover:opacity-100">
+            Full Changelog →
+          </a>
+        </div>
+        <ChangelogTimeline releases={releases} lang="en" />
+      </div>
+    </section>
+  </main>
+</SiteLayout>

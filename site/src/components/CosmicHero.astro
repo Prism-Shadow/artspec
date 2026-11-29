@@ -1,4 +1,5 @@
 ---
+import { withBase } from "../lib/rfcs";
 ---
 
 <section
@@ -33,8 +34,8 @@
       </div>
 
       <nav class="flex items-center gap-5">
-        <a href="#rfcs" class="opacity-55 transition-opacity hover:opacity-100">RFCs</a>
-        <a href="#changelog" class="opacity-55 transition-opacity hover:opacity-100">Changelog</a>
+        <a href={withBase("rfcs/")} class="opacity-55 transition-opacity hover:opacity-100">RFCs</a>
+        <a href={withBase("changelog/")} class="opacity-55 transition-opacity hover:opacity-100">Changelog</a>
         <a
           href="https://github.com/Prism-Shadow/artspec"
           target="_blank"
@@ -625,9 +626,13 @@
     requestAnimationFrame(renderFrame);
   }
 
+  btnTheme.textContent = document.documentElement.classList.contains("light") ? "Dark" : "Light";
   btnTheme.addEventListener("click", () => {
     const nextLight = !document.documentElement.classList.contains("light");
     document.documentElement.classList.toggle("light", nextLight);
+    try {
+      localStorage.setItem("artspec-theme", nextLight ? "light" : "dark");
+    } catch {}
     btnTheme.textContent = nextLight ? "Dark" : "Light";
     bakeStaticLayer();
   });
