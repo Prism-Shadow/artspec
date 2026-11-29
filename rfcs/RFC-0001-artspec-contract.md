@@ -19,6 +19,7 @@ Maintaining parallel copies of RFC checkers, PR auto-labelers, GraphQL PR status
 2. **External OSS defaults**: omit `languages` to default to `["en"]` and `prefix` to `"RFC"`, so single-language open-source projects can adopt `artspec` without bilingual overhead.
 3. **Computed RFC metadata**: RFC headers never carry hand-maintained PR links or revision numbers; the current version is read from `## Changes`, and related PRs plus update date are derived from GitHub pull requests labeled with `rfcs.label`.
 4. **Zero-conflict Changelog**: every change adds its own file(s) under `changelog/unreleased/` with no per-release index file; released version directories are frozen.
+5. **Smartlog PR Stack Graph UI**: `@artspec/ui-astro` and `@artspec/ui-react` render RFC indices as collapsible Smartlog PR stack graphs with live merged/open/draft status indicators, open revision edition branches, and computed `<RfcMeta>` headers.
 
 ## Invariants
 
@@ -35,6 +36,10 @@ Hand-kept PR links rot as soon as an RFC is revised across multiple PRs. Computi
 Freezing released directories guarantees that historical release records remain faithful snapshots of what shipped in each version.
 
 ## Changes
+
+### v1.1.0
+
+- Specify the Smartlog PR Stack Graph UI contract for RFC indices, nested open revision PR branches, and computed `<RfcMeta>` headers.
 
 ### v1.0.0
 

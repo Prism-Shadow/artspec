@@ -19,6 +19,7 @@
 2. **外部开源友好默认值**：省略 `languages` 时默认 `["en"]`，`prefix` 默认 `"RFC"`，单语开源项目无需承担双语镜像成本即可直接接入。
 3. **自动计算 RFC 元数据**：RFC 文档头禁止手工维护 PR 链接或修订号；当前版本由 `## Changes` / `## 变更记录` 推导，关联 PR 与更新时间由带标签的 GitHub PR 自动计算。
 4. **零冲突 Changelog**：每次变更在 `changelog/unreleased/` 下新增独立文件，不设单版本索引文件；已发布版本目录永久冻结。
+5. **Smartlog PR 堆栈树 UI**：`@artspec/ui-astro` 与 `@artspec/ui-react` 将 RFC 索引渲染为可折叠的 Smartlog PR 堆栈图，展示 merged/open/draft 状态徽章、进行中的修订 PR 子分支以及自动计算的 `<RfcMeta>` 文档头。
 
 ## 不变量
 
@@ -35,6 +36,10 @@
 冻结已发布目录可确保每个版本的历史记录始终忠实反映当时发布的内容。
 
 ## 变更记录
+
+### v1.1.0
+
+- 补充 RFC 索引的 Smartlog PR 堆栈图 UI 契约，涵盖嵌套修订 PR 子分支与自动计算的 `<RfcMeta>` 文档头。
 
 ### v1.0.0
 
