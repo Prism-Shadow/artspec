@@ -1,0 +1,64 @@
+---
+import type { RfcMeta, RfcRelatedPr, RfcStatus } from "artspec";
+
+export interface Props {
+  meta: RfcMeta;
+  labels?: {
+    version?: string;
+    updated?: string;
+    prs?: string;
+    noPrs?: string;
+  };
+}
+
+const { meta, labels = {} } = Astro.props;
+const lVersion = labels.version ?? "Version";
+const lUpdated = labels.updated ?? "Updated";
+const lPrs = labels.prs ?? "Related PRs";
+const lNoPrs = labels.noPrs ?? "—";
+
+function statusTone(status: RfcStatus): string {
+  switch (status) {
+    case "merged":
+      return "text-purple-500";
+    case "open":
+      return "text-emerald-500";
+    case "closed":
+      return "text-rose-500";
+    default:
+      return "opacity-60";
+  }
+}
+
+function tooltip(pr: RfcRelatedPr): string {
+  return pr.date ? `${pr.title} (${pr.date})` : pr.title;
+}
+---
+
+<dl class="artspec-rfc-meta grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-4 gap-y-1.5 text-sm">
+  <dt class="opacity-55">{lVersion}</dt>
+  <dd class="font-mono tabular-nums">{meta.version ?? "—"}</dd>
+  <dt class="opacity-55">{lUpdated}</dt>
+  <dd class="font-mono tabular-nums">{meta.updatedAt ?? "—"}</dd>
+  <dt class="opacity-55">{lPrs}</dt>
+  <dd class="flex flex-wrap items-center gap-x-2 gap-y-1">
+    {
+      meta.prs.length === 0 ? (
+        <span class="opacity-55">{lNoPrs}</span>
+      ) : (
+        meta.prs.map((pr) => (
+          <a
+            href={pr.url}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={tooltip(pr)}
+            class="inline-flex items-center gap-1 font-mono text-xs tabular-nums opacity-75 transition-opacity hover:opacity-100"
+          >
+            <span class={statusTone(pr.status)} aria-hidden="true">●</span>
+            <span>#{pr.number}</span>
+          </a>
+        ))
+      )
+    }
+  </dd>
+</dl>

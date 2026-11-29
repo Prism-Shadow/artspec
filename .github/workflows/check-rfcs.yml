@@ -1,0 +1,42 @@
+name: Check RFCs
+
+on:
+  workflow_call:
+    inputs:
+      node-version:
+        type: string
+        default: "24"
+      base-ref:
+        type: string
+        default: ""
+  pull_request:
+    paths:
+      - "rfcs/**"
+      - "artspec.config.json"
+      - ".github/workflows/check-rfcs.yml"
+
+jobs:
+  check-rfcs:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ inputs.node-version || '24' }}
+          package-manager-cache: false
+
+      - name: Check RFC files
+        env:
+          BASE_REF: ${{ inputs.base-ref || github.base_ref || 'main' }}
+        run: |
+          if [ -f "packages/artspec/dist/cli.js" ]; then
+            node packages/artspec/dist/cli.js check-rfcs --base "origin/${BASE_REF}"
+          elif [ -f "packages/artspec/package.json" ]; then
+            pnpm --filter artspec build
+            node packages/artspec/dist/cli.js check-rfcs --base "origin/${BASE_REF}"
+          else
+            npx --yes artspec check-rfcs --base "origin/${BASE_REF}"
+          fi

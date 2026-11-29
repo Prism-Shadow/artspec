@@ -1,0 +1,51 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ArtificialSpectrum (artspec) Configuration",
+  "type": "object",
+  "properties": {
+    "repo": { "type": "string", "description": "GitHub repository slug (owner/name)" },
+    "languages": {
+      "type": "array",
+      "items": { "type": "string" },
+      "default": ["en"],
+      "description": "Primary language first, followed by secondary mirrored locales (e.g. [\"en\", \"zh\"])"
+    },
+    "rfcs": {
+      "type": "object",
+      "properties": {
+        "dir": { "type": "string", "default": "rfcs" },
+        "prefix": { "type": "string", "default": "RFC" },
+        "label": { "type": "string", "default": "request-for-comments" },
+        "requiredSections": { "type": "array", "items": { "type": "string" } },
+        "headings": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "changes": { "type": "string" },
+              "invariants": { "type": "string" }
+            }
+          }
+        },
+        "invariantsStyle": { "enum": ["blockquote", "bullet", "any"], "default": "any" },
+        "invariantsBeforeChanges": { "type": "boolean", "default": false },
+        "changesForNew": { "type": "boolean", "default": true },
+        "duplicateAllowed": { "type": "array", "items": { "type": "string" } },
+        "seedFile": { "type": "string" },
+        "cacheFile": { "type": "string" },
+        "titleOverrides": { "type": "object" }
+      }
+    },
+    "changelog": {
+      "type": "object",
+      "properties": {
+        "dir": { "type": "string", "default": "changelog" },
+        "unreleasedDir": { "type": "string", "default": "unreleased" },
+        "types": { "type": "array", "items": { "type": "string" } },
+        "compatibilityHeadings": { "type": "object", "additionalProperties": { "type": "string" } },
+        "forbidReasoningHeadings": { "type": "boolean", "default": true },
+        "requirePrOnRelease": { "type": "boolean", "default": false }
+      }
+    }
+  }
+}

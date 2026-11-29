@@ -1,0 +1,40 @@
+{
+  "name": "artspec",
+  "version": "0.1.0",
+  "description": "ArtificialSpectrum — agent-native RFCs & zero-conflict changelogs: checkers, GitHub PR automation, Vite plugins, and CLI.",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "artspec": "./dist/cli.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./rfcs": {
+      "types": "./dist/rfcs/index.d.ts",
+      "import": "./dist/rfcs/index.js"
+    },
+    "./changelog": {
+      "types": "./dist/changelog/index.d.ts",
+      "import": "./dist/changelog/index.js"
+    },
+    "./vite": {
+      "types": "./dist/vite/index.d.ts",
+      "import": "./dist/vite/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "artspec.schema.json"
+  ],
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "pnpm build && node --test dist/test/*.test.js"
+  }
+}

@@ -1,0 +1,43 @@
+name: Check Changelog
+
+on:
+  workflow_call:
+    inputs:
+      node-version:
+        type: string
+        default: "24"
+      base-ref:
+        type: string
+        default: ""
+      release:
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - "changelog/**"
+      - "artspec.config.json"
+      - ".github/workflows/check-changelog.yml"
+
+jobs:
+  check-changelog:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ inputs.node-version || '24' }}
+          package-manager-cache: false
+
+      - name: Check changelog files
+        env:
+          BASE_REF: ${{ inputs.base-ref || github.base_ref || 'main' }}
+          RELEASE_FLAG: ${{ inputs.release && '--release' || '' }}
+        run: |
+          if [ -f "packages/artspec/dist/cli.js" ]; then
+            node packages/artspec/dist/cli.js check-changelog --base "origin/${BASE_REF}" ${RELEASE_FLAG}
+          else
+            npx --yes artspec check-changelog --base "origin/${BASE_REF}" ${RELEASE_FLAG}
+          fi

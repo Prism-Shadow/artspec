@@ -1,0 +1,42 @@
+name: Label RFC PRs
+
+on:
+  workflow_call:
+    inputs:
+      pr-number:
+        type: number
+        required: true
+      node-version:
+        type: string
+        default: "24"
+  pull_request_target:
+    types: [opened, reopened, synchronize, ready_for_review]
+
+permissions:
+  contents: read
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: label-rfc-prs-${{ inputs.pr-number || github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  label:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            artspec.config.json
+
+      - uses: actions/setup-node@v5
+        with:
+          node-version: ${{ inputs.node-version || '24' }}
+          package-manager-cache: false
+
+      - name: Apply RFC label when PR touches RFC documents
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ inputs.pr-number || github.event.pull_request.number }}
+        run: npx --yes artspec label-pr "${PR_NUMBER}" --repo "${{ github.repository }}"

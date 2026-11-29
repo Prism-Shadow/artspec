@@ -1,0 +1,77 @@
+---
+import { countRfcTreeEntries, type RfcStatus, type RfcTreeNode } from "artspec";
+
+export interface Props {
+  tree: readonly RfcTreeNode[];
+  heading?: string;
+}
+
+const { tree, heading = "RFCs" } = Astro.props;
+
+function dotTone(status?: RfcStatus): string {
+  if (status === "merged") return "bg-purple-500";
+  if (status === "open") return "bg-emerald-500";
+  if (status === "closed") return "bg-rose-500";
+  return "bg-current opacity-40";
+}
+---
+
+<section class="artspec-rfc-index space-y-6">
+  {heading && <h2 class="text-lg font-medium tracking-tight">{heading}</h2>}
+  <div class="space-y-6">
+    {
+      tree.map((group) => (
+        <div class="space-y-2">
+          <div class="flex items-center gap-2 border-b border-current/12 pb-1.5 text-xs font-mono uppercase tracking-[0.16em] opacity-60">
+            <span>{group.label ?? group.key}</span>
+            <span class="tabular-nums opacity-60">{countRfcTreeEntries(group)}</span>
+          </div>
+          <ul class="divide-y divide-current/8">
+            {(group.children ?? []).map((node) => {
+              const entry = node.entry;
+              if (!entry) return null;
+              return (
+                <li class="py-2.5">
+                  <div class="flex flex-wrap items-baseline justify-between gap-2">
+                    <a
+                      href={entry.href}
+                      target={entry.external ? "_blank" : undefined}
+                      rel={entry.external ? "noopener noreferrer" : undefined}
+                      class="group inline-flex min-w-0 items-center gap-2.5 text-sm"
+                    >
+                      <span class={`inline-block h-1.5 w-1.5 shrink-0 rounded-full ${dotTone(entry.status)}`} />
+                      <span class="font-mono text-xs opacity-55">{entry.number}</span>
+                      <span class="truncate font-normal group-hover:underline">{entry.title}</span>
+                    </a>
+                    <div class="flex items-center gap-3 font-mono text-xs opacity-55 tabular-nums">
+                      {entry.version && <span>{entry.version}</span>}
+                      {entry.updatedAt && <span>{entry.updatedAt}</span>}
+                      {entry.prNumber && entry.prHref && (
+                        <a href={entry.prHref} target="_blank" rel="noopener noreferrer" class="hover:opacity-100">
+                          #{entry.prNumber}
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                  {(node.children ?? []).length > 0 && (
+                    <ul class="mt-1.5 space-y-1 border-l border-current/15 pl-4">
+                      {(node.children ?? []).map((sub) =>
+                        sub.editionPr ? (
+                          <li class="text-xs font-mono opacity-65">
+                            <a href={sub.editionPr.url} target="_blank" rel="noopener noreferrer" class="hover:opacity-100">
+                              #{sub.editionPr.number} · {sub.editionPr.title}
+                            </a>
+                          </li>
+                        ) : null,
+                      )}
+                    </ul>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ))
+    }
+  </div>
+</section>

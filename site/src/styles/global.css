@@ -1,0 +1,56 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #050507;
+  --fg: #f3f3f1;
+  --tn-fn: #7aa2f7;
+  --tn-kw: #bb9af7;
+  --tn-str: #9ece6a;
+  --tn-cyan: #7dcfff;
+  --tn-muted: #565f89;
+  --tn-raw-bg: #10121b;
+  --tn-raw-border: rgba(122, 162, 247, 0.22);
+}
+
+html.light {
+  --bg: #f6f5f2;
+  --fg: #111113;
+  --tn-fn: #2e7de9;
+  --tn-kw: #7847bd;
+  --tn-str: #587539;
+  --tn-cyan: #007197;
+  --tn-muted: #6172b0;
+  --tn-raw-bg: #e9ebef;
+  --tn-raw-border: rgba(46, 125, 233, 0.24);
+}
+
+html,
+body {
+  background-color: var(--bg);
+  color: var(--fg);
+  font-family: "Space Grotesk", -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+.font-mono {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+.fn-hl {
+  color: var(--tn-fn);
+}
+
+.raw-block {
+  background: var(--tn-raw-bg);
+  border: 1px solid var(--tn-raw-border);
+}
+
+.slide-fade {
+  transition:
+    opacity 420ms cubic-bezier(0.22, 1, 0.36, 1),
+    transform 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.slide-out {
+  opacity: 0;
+  transform: translateY(4px);
+}

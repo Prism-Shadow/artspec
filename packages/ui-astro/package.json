@@ -1,0 +1,18 @@
+{
+  "name": "@artspec/ui-astro",
+  "version": "0.1.0",
+  "description": "Drop-in Astro components for ArtificialSpectrum (artspec) RFC metadata, PR stack index, and zero-conflict changelogs.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    "./RfcMeta.astro": "./src/RfcMeta.astro",
+    "./RfcIndex.astro": "./src/RfcIndex.astro",
+    "./ChangelogTimeline.astro": "./src/ChangelogTimeline.astro"
+  },
+  "dependencies": {
+    "artspec": "workspace:*"
+  },
+  "peerDependencies": {
+    "astro": ">=5.0.0"
+  }
+}

@@ -1,0 +1,640 @@
+---
+---
+
+<section
+  id="artspec-hero"
+  class="relative w-full min-h-[600px] lg:min-h-[640px] overflow-hidden border-b border-current/10"
+>
+  <canvas
+    id="cosmic-canvas"
+    class="pointer-events-none absolute inset-0 h-full w-full"
+  ></canvas>
+
+  <svg
+    id="marks-svg"
+    viewBox="0 0 1120 490"
+    preserveAspectRatio="xMidYMid slice"
+    xmlns="http://www.w3.org/2000/svg"
+    class="pointer-events-none absolute inset-0 h-full w-full"
+  >
+    <g id="layer-marks" font-family="JetBrains Mono, monospace"></g>
+  </svg>
+
+  <div class="relative z-10 mx-auto flex min-h-[600px] lg:min-h-[640px] max-w-6xl flex-col justify-between px-6 py-7 sm:px-10">
+    <!-- Top Archival Nav -->
+    <header class="flex items-center justify-between text-[11px] font-mono tracking-[0.22em] uppercase">
+      <div class="flex items-center gap-2.5 opacity-75">
+        <svg width="20" height="18" viewBox="0 0 28 24" fill="none" aria-hidden="true">
+          <path d="M1 12 C7 12, 10 4, 17 4 C22 4, 24 7, 27 9" stroke="currentColor" stroke-width="0.95" stroke-opacity="0.78" stroke-linecap="round" />
+          <path d="M14.5 12 C16.8 9.2, 20.5 9.2, 27 12" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" />
+          <path d="M1 16 C7 16, 11 20, 18 19 C22 18.5, 24.5 16.5, 27 15" stroke="currentColor" stroke-width="0.85" stroke-opacity="0.48" stroke-linecap="round" />
+        </svg>
+        <span>Prism-Shadow / artspec</span>
+      </div>
+
+      <nav class="flex items-center gap-5">
+        <a href="#rfcs" class="opacity-55 transition-opacity hover:opacity-100">RFCs</a>
+        <a href="#changelog" class="opacity-55 transition-opacity hover:opacity-100">Changelog</a>
+        <a
+          href="https://github.com/Prism-Shadow/artspec"
+          target="_blank"
+          rel="noopener noreferrer"
+          class="opacity-55 transition-opacity hover:opacity-100"
+        >
+          GitHub
+        </a>
+        <button
+          id="btn-theme"
+          type="button"
+          class="cursor-pointer rounded border border-current/20 px-2 py-0.5 text-[10px] opacity-70 transition-opacity hover:opacity-100"
+        >
+          Light
+        </button>
+      </nav>
+    </header>
+
+    <!-- Staggered Two-Line Space Grotesk Wordmark -->
+    <div class="my-auto max-w-[480px] py-8">
+      <h1 class="text-[56px] sm:text-[72px] leading-[0.94] tracking-[-0.045em] font-light">
+        <span class="block"><span class="fn-hl font-medium">Art</span><span>ificial</span></span>
+        <span class="mt-1 block pl-14 sm:pl-20"><span class="fn-hl font-medium">Spec</span><span>trum</span></span>
+      </h1>
+      <p class="mt-4 pl-14 sm:pl-20 max-w-[360px] text-[13px] font-light leading-relaxed opacity-60">
+        Artificial lines, natural cosmic order — agent-native RFCs &amp; zero-conflict changelogs radiating cleanly from one invariant horizon.
+      </p>
+    </div>
+
+    <!-- Frameless Monochrome Auto-Carousel -->
+    <div id="carousel-zone" class="max-w-[650px] border-t border-current/12 pt-4">
+      <div id="slide-content" class="slide-fade grid grid-cols-1 items-end gap-6 sm:grid-cols-[1.28fr_0.92fr]">
+        <div class="min-w-0 space-y-2.5">
+          <div class="flex items-center gap-2 font-mono text-[10.5px] tracking-[0.20em] uppercase">
+            <span id="feat-idx" class="tabular-nums opacity-90">01 / 03</span>
+            <span class="opacity-30">—</span>
+            <span id="feat-name" class="font-medium opacity-95">artspec-rfcs</span>
+            <span class="opacity-25">·</span>
+            <span id="feat-tag" class="opacity-50">INVARIANT &amp; AUTO-META</span>
+          </div>
+          <p id="feat-desc" class="text-[12.5px] font-light leading-snug opacity-65">
+            Static header, optional invariants &amp; SemVer changes — PR links and dates computed automatically by CI.
+          </p>
+          <div class="raw-block flex items-center justify-between gap-2 rounded px-3 py-2 font-mono text-[11px]">
+            <div id="code-line" class="overflow-x-auto whitespace-nowrap leading-none"></div>
+            <button
+              id="btn-copy-cmd"
+              type="button"
+              class="shrink-0 cursor-pointer rounded border border-current/15 px-1.5 py-0.5 text-[10px] opacity-60 transition-opacity hover:opacity-100"
+            >
+              copy
+            </button>
+          </div>
+        </div>
+
+        <div class="pb-0.5">
+          <svg
+            id="feat-diagram"
+            viewBox="0 0 250 74"
+            xmlns="http://www.w3.org/2000/svg"
+            class="h-[74px] w-full overflow-visible"
+          ></svg>
+        </div>
+      </div>
+
+      <div class="mt-3 flex max-w-[200px] items-center gap-2">
+        <div class="h-px flex-1 overflow-hidden bg-current/15">
+          <div id="progress-0" class="h-full origin-left bg-current" style="transform: scaleX(0);"></div>
+        </div>
+        <div class="h-px flex-1 overflow-hidden bg-current/15">
+          <div id="progress-1" class="h-full origin-left bg-current" style="transform: scaleX(0);"></div>
+        </div>
+        <div class="h-px flex-1 overflow-hidden bg-current/15">
+          <div id="progress-2" class="h-full origin-left bg-current" style="transform: scaleX(0);"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<script>
+  const NS = "http://www.w3.org/2000/svg";
+  const hero = document.getElementById("artspec-hero")!;
+  const canvas = document.getElementById("cosmic-canvas") as HTMLCanvasElement;
+  const ctx = canvas.getContext("2d", { alpha: true })!;
+  const gMarks = document.getElementById("layer-marks")!;
+  const btnTheme = document.getElementById("btn-theme")!;
+
+  const carouselZone = document.getElementById("carousel-zone")!;
+  const slideContent = document.getElementById("slide-content")!;
+  const featIdx = document.getElementById("feat-idx")!;
+  const featName = document.getElementById("feat-name")!;
+  const featTag = document.getElementById("feat-tag")!;
+  const featDesc = document.getElementById("feat-desc")!;
+  const codeLine = document.getElementById("code-line")!;
+  const btnCopyCmd = document.getElementById("btn-copy-cmd")!;
+  const featDiagram = document.getElementById("feat-diagram")!;
+  const progBars = [
+    document.getElementById("progress-0")!,
+    document.getElementById("progress-1")!,
+    document.getElementById("progress-2")!,
+  ];
+
+  const DIAGRAMS = {
+    rfcs: `<g font-family="JetBrains Mono, monospace" font-size="7.8" fill="currentColor">
+      <path d="M2 12 H72 M2 50 H72" stroke="currentColor" stroke-opacity="0.28" stroke-width="0.75"/>
+      <text x="2" y="25" opacity="0.9">RFC-0022.md</text>
+      <text x="2" y="36" opacity="0.50">## Invariants</text>
+      <text x="2" y="46" opacity="0.38">+ .zh.md pair</text>
+      <path d="M78 31 L104 31" stroke="currentColor" stroke-opacity="0.45" stroke-width="0.85" stroke-dasharray="2 2"/>
+      <polygon points="104,28.5 109,31 104,33.5" fill="currentColor" fill-opacity="0.7"/>
+      <rect x="114" y="16" width="42" height="30" fill="none" stroke="currentColor" stroke-opacity="0.65" stroke-width="0.85"/>
+      <text x="121" y="29" opacity="0.9">CI +</text>
+      <text x="121" y="40" opacity="0.65">Meta</text>
+      <path d="M160 31 L178 31" stroke="currentColor" stroke-opacity="0.45" stroke-width="0.85"/>
+      <polygon points="178,28.5 183,31 178,33.5" fill="currentColor" fill-opacity="0.7"/>
+      <path d="M188 12 H248 M188 50 H248" stroke="currentColor" stroke-opacity="0.55" stroke-width="0.85"/>
+      <text x="188" y="25" opacity="0.95">v2.1.0</text>
+      <text x="188" y="36" opacity="0.65">auto-date</text>
+      <text x="188" y="46" opacity="0.65">PRs #1952</text>
+      <text x="2" y="66" font-size="6.8" opacity="0.38">NO MANUAL PR FRONTMATTER</text>
+    </g>`,
+    changelog: `<g font-family="JetBrains Mono, monospace" font-size="7.8" fill="currentColor">
+      <path d="M2 12 H58 M2 50 H58" stroke="currentColor" stroke-opacity="0.24" stroke-width="0.75"/>
+      <text x="2" y="24" opacity="0.45">0.1.0/</text>
+      <text x="2" y="35" opacity="0.65">0.2.0/</text>
+      <text x="2" y="46" opacity="0.82">0.2.20/</text>
+      <line x1="66" y1="12" x2="66" y2="50" stroke="currentColor" stroke-opacity="0.55" stroke-width="0.85"/>
+      <text x="74" y="23" opacity="0.95">unreleased/</text>
+      <text x="74" y="35" opacity="0.72" font-size="7.2">PR#1 · feat-a.md</text>
+      <text x="74" y="46" opacity="0.72" font-size="7.2">PR#2 · fix-b.md</text>
+      <path d="M164 31 L184 31" stroke="currentColor" stroke-opacity="0.5" stroke-width="0.85"/>
+      <polygon points="184,28.5 189,31 184,33.5" fill="currentColor" fill-opacity="0.75"/>
+      <path d="M194 16 H248 M194 46 H248" stroke="currentColor" stroke-opacity="0.6" stroke-width="0.85"/>
+      <text x="194" y="29" opacity="0.95">RELEASE.md</text>
+      <text x="194" y="40" opacity="0.55">frozen → tag</text>
+      <text x="2" y="66" font-size="6.8" opacity="0.38">0 INDEX FILE · 0 MERGE CONFLICTS</text>
+    </g>`,
+    scaffold: `<g font-family="JetBrains Mono, monospace" font-size="7.8" fill="currentColor">
+      <path d="M2 14 H76 M2 48 H76" stroke="currentColor" stroke-opacity="0.6" stroke-width="0.85"/>
+      <text x="2" y="28" opacity="0.95">artspec</text>
+      <text x="2" y="40" opacity="0.55" font-size="7.2">skills · site · CI</text>
+      <path d="M80 31 C104 31, 104 14, 128 14" fill="none" stroke="currentColor" stroke-opacity="0.65" stroke-width="0.85"/>
+      <path d="M80 31 L128 31" fill="none" stroke="currentColor" stroke-opacity="0.65" stroke-width="0.85"/>
+      <path d="M80 31 C104 31, 104 48, 128 48" fill="none" stroke="currentColor" stroke-opacity="0.35" stroke-dasharray="2 2" stroke-width="0.8"/>
+      <text x="134" y="17" opacity="0.92">penguin-harness</text>
+      <text x="134" y="34" opacity="0.92">awesome-rsi</text>
+      <text x="134" y="51" opacity="0.55">any-oss-repo</text>
+      <text x="2" y="66" font-size="6.8" opacity="0.38">ONE SHARED KIT ACROSS REPOS</text>
+    </g>`,
+  };
+
+  const SLIDES = [
+    {
+      idx: "01 / 03",
+      name: "artspec-rfcs",
+      tag: "INVARIANT & AUTO-META",
+      desc: "Static header, optional invariants & SemVer changes — PR links and dates computed automatically by CI.",
+      cmdText: "npx skills add Prism-Shadow/artspec --skill artspec-rfcs",
+      cmdHtml: `<span style="color:var(--tn-muted)">$</span> <span style="color:var(--tn-fn)">npx</span> <span style="color:var(--tn-cyan)">skills</span> <span style="color:var(--tn-kw)">add</span> <span style="color:var(--tn-str)">Prism-Shadow/artspec</span> <span style="color:var(--tn-muted)">--skill</span> <span style="color:var(--tn-fn)">artspec-rfcs</span>`,
+      diagram: DIAGRAMS.rfcs,
+    },
+    {
+      idx: "02 / 03",
+      name: "artspec-changelog",
+      tag: "ZERO-CONFLICT CHAMBERS",
+      desc: "One file per change in unreleased/ — zero index conflicts, grep-queryable, frozen upon release.",
+      cmdText: "npx skills add Prism-Shadow/artspec --skill artspec-changelog",
+      cmdHtml: `<span style="color:var(--tn-muted)">$</span> <span style="color:var(--tn-fn)">npx</span> <span style="color:var(--tn-cyan)">skills</span> <span style="color:var(--tn-kw)">add</span> <span style="color:var(--tn-str)">Prism-Shadow/artspec</span> <span style="color:var(--tn-muted)">--skill</span> <span style="color:var(--tn-fn)">artspec-changelog</span>`,
+      diagram: DIAGRAMS.changelog,
+    },
+    {
+      idx: "03 / 03",
+      name: "artspec",
+      tag: "SHARED SITE · CI · SCAFFOLD",
+      desc: "Drop-in Vite plugins, Astro/React UI kits & reusable GitHub workflows shared across repositories.",
+      cmdText: "npx skills add Prism-Shadow/artspec",
+      cmdHtml: `<span style="color:var(--tn-muted)">$</span> <span style="color:var(--tn-fn)">npx</span> <span style="color:var(--tn-cyan)">skills</span> <span style="color:var(--tn-kw)">add</span> <span style="color:var(--tn-str)">Prism-Shadow/artspec</span>`,
+      diagram: DIAGRAMS.scaffold,
+    },
+  ];
+
+  const SLIDE_DURATION = 6200;
+  let slideIdx = 0;
+  let slideElapsed = 0;
+  let lastTs = performance.now();
+  let visible = true;
+  let hoveringCarousel = false;
+  let tAnim = 0;
+
+  if ("IntersectionObserver" in window) {
+    new IntersectionObserver(
+      (entries) => {
+        visible = entries[0]?.isIntersecting ?? true;
+      },
+      { threshold: 0.05 },
+    ).observe(hero);
+  }
+  document.addEventListener("visibilitychange", () => {
+    visible = !document.hidden;
+  });
+
+  carouselZone.addEventListener("mouseenter", () => {
+    hoveringCarousel = true;
+  });
+  carouselZone.addEventListener("mouseleave", () => {
+    hoveringCarousel = false;
+  });
+
+  btnCopyCmd.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(SLIDES[slideIdx]!.cmdText);
+      btnCopyCmd.textContent = "copied ✓";
+      setTimeout(() => (btnCopyCmd.textContent = "copy"), 1400);
+    } catch {
+      btnCopyCmd.textContent = "err";
+      setTimeout(() => (btnCopyCmd.textContent = "copy"), 1400);
+    }
+  });
+
+  function applySlideDOM(idx: number) {
+    const sl = SLIDES[idx]!;
+    featIdx.textContent = sl.idx;
+    featName.textContent = sl.name;
+    featTag.textContent = sl.tag;
+    featDesc.textContent = sl.desc;
+    codeLine.innerHTML = sl.cmdHtml;
+    featDiagram.innerHTML = sl.diagram;
+  }
+
+  function swapSlide(nextIdx: number) {
+    slideIdx = nextIdx % SLIDES.length;
+    slideContent.classList.add("slide-out");
+    setTimeout(() => {
+      applySlideDOM(slideIdx);
+      slideContent.classList.remove("slide-out");
+    }, 240);
+  }
+
+  interface Pt {
+    x: number;
+    y: number;
+    nx: number;
+    ny: number;
+  }
+
+  const VW = 1120,
+    VH = 490;
+  const CX = 792,
+    CY = 244;
+  const R_VOID = 26;
+  const U_FLOW = 1.0,
+    Q_SRC = 54,
+    GAMMA = 140;
+
+  function unitVel(x: number, y: number): [number, number] | null {
+    const X = x - CX,
+      Y = y - CY;
+    const r2 = X * X + Y * Y + 1e-4;
+    const vx = U_FLOW + (Q_SRC * X - GAMMA * Y) / r2;
+    const vy = (Q_SRC * Y + GAMMA * X) / r2;
+    const m = Math.hypot(vx, vy);
+    if (m < 0.045) return null;
+    return [vx / m, vy / m];
+  }
+
+  function traceStreamline(x0: number, y0: number, maxSteps = 220, ds = 5.0): Pt[] {
+    const pts: Pt[] = [];
+    let x = x0,
+      y = y0;
+    const v0 = unitVel(x, y);
+    if (!v0) return pts;
+    pts.push({ x, y, nx: -v0[1], ny: v0[0] });
+    for (let s = 0; s < maxSteps; s++) {
+      const k1 = unitVel(x, y);
+      if (!k1) break;
+      const k2 = unitVel(x + 0.5 * ds * k1[0], y + 0.5 * ds * k1[1]);
+      if (!k2) break;
+      const k3 = unitVel(x + 0.5 * ds * k2[0], y + 0.5 * ds * k2[1]);
+      if (!k3) break;
+      const k4 = unitVel(x + ds * k3[0], y + ds * k3[1]);
+      if (!k4) break;
+      x += (ds / 6) * (k1[0] + 2 * k2[0] + 2 * k3[0] + k4[0]);
+      y += (ds / 6) * (k1[1] + 2 * k2[1] + 2 * k3[1] + k4[1]);
+      const vn = unitVel(x, y);
+      if (!vn) break;
+      pts.push({ x, y, nx: -vn[1], ny: vn[0] });
+      if (x < -45 || x > 1185 || y < -45 || y > 545) break;
+    }
+    return pts;
+  }
+
+  const extLines: { pts: Pt[]; major: boolean }[] = [];
+  const whLines: { pts: Pt[]; principal: boolean }[] = [];
+
+  for (let y = 16, idx = 0; y <= 476; y += 15.5, idx++) {
+    const pts = traceStreamline(-14, y, 235, 5.2);
+    if (pts.length >= 16) extLines.push({ pts, major: idx % 4 === 0 });
+  }
+  for (let x = 250, idx = 0; x <= 740; x += 72, idx++) {
+    const pts = traceStreamline(x, -14, 235, 5.2);
+    if (pts.length >= 16) extLines.push({ pts, major: idx % 4 === 0 });
+  }
+  const NUM_WH = 22;
+  for (let i = 0; i < NUM_WH; i++) {
+    const ang = (i / NUM_WH) * Math.PI * 2;
+    const pts = traceStreamline(CX + R_VOID * Math.cos(ang), CY + R_VOID * Math.sin(ang), 215, 4.8);
+    whLines.push({ pts, principal: i % 3 === 0 });
+  }
+
+  function buildMarksSVG() {
+    gMarks.textContent = "";
+    const outerWh = whLines[0]?.pts;
+    if (!outerWh || outerWh.length < 150) return;
+
+    const mkEl = (tag: string, attrs: Record<string, string>) => {
+      const el = document.createElementNS(NS, tag);
+      for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+      gMarks.appendChild(el);
+      return el;
+    };
+
+    const arch = outerWh.slice(58, 155);
+    const cumLen = [0];
+    for (let k = 1; k < arch.length; k++) {
+      cumLen.push(cumLen[k - 1]! + Math.hypot(arch[k]!.x - arch[k - 1]!.x, arch[k]!.y - arch[k - 1]!.y));
+    }
+    const totalLen = cumLen[cumLen.length - 1] || 1;
+    const ptAtFrac = (f: number) => {
+      const target = f * totalLen;
+      for (let k = 1; k < cumLen.length; k++) {
+        if (cumLen[k]! >= target) {
+          const seg = cumLen[k]! - cumLen[k - 1]! || 1;
+          const t = (target - cumLen[k - 1]!) / seg;
+          return {
+            x: arch[k - 1]!.x + (arch[k]!.x - arch[k - 1]!.x) * t,
+            y: arch[k - 1]!.y + (arch[k]!.y - arch[k - 1]!.y) * t,
+          };
+        }
+      }
+      return arch[arch.length - 1]!;
+    };
+
+    const MILESTONES = [
+      { frac: 0.05, label: "RFC-0001", op: 0.8, mode: "left", dx: -10, dy: 3 },
+      { frac: 0.24, label: "RFC-0022", op: 0.84, mode: "up", dx: 0, dy: -11 },
+      { frac: 0.42, label: "0.1.0/", op: 0.76, mode: "up", dx: 0, dy: -11 },
+      { frac: 0.58, label: "0.2.0/", op: 0.82, mode: "up", dx: 0, dy: -11 },
+      { frac: 0.74, label: "0.2.20/", op: 0.88, mode: "up", dx: 0, dy: -11 },
+      { frac: 0.9, label: "unreleased/", op: 0.98, mode: "up", dx: 0, dy: -13, living: true },
+    ];
+
+    MILESTONES.forEach((m) => {
+      const pt = ptAtFrac(m.frac);
+      if (m.living) {
+        mkEl("circle", { cx: pt.x.toFixed(1), cy: pt.y.toFixed(1), r: "3.8", fill: "none", stroke: "currentColor", "stroke-width": "0.85", "stroke-opacity": "0.92" });
+        mkEl("circle", { cx: pt.x.toFixed(1), cy: pt.y.toFixed(1), r: "1.4", fill: "currentColor", "fill-opacity": "0.98" });
+      } else {
+        mkEl("circle", { cx: pt.x.toFixed(1), cy: pt.y.toFixed(1), r: "1.8", fill: "currentColor", "fill-opacity": m.op.toFixed(2) });
+      }
+      if (m.mode === "up") {
+        mkEl("line", {
+          x1: pt.x.toFixed(1),
+          y1: (pt.y - (m.living ? 4.5 : 2.5)).toFixed(1),
+          x2: pt.x.toFixed(1),
+          y2: (pt.y + m.dy + 3).toFixed(1),
+          stroke: "currentColor",
+          "stroke-width": "0.55",
+          "stroke-opacity": (m.op * 0.45).toFixed(2),
+        });
+      } else {
+        mkEl("line", {
+          x1: (pt.x - 2.5).toFixed(1),
+          y1: pt.y.toFixed(1),
+          x2: (pt.x + m.dx + 3).toFixed(1),
+          y2: pt.y.toFixed(1),
+          stroke: "currentColor",
+          "stroke-width": "0.55",
+          "stroke-opacity": (m.op * 0.45).toFixed(2),
+        });
+      }
+      const textEl = mkEl("text", {
+        x: (pt.x + m.dx).toFixed(1),
+        y: (pt.y + m.dy).toFixed(1),
+        "font-size": "8.5",
+        "letter-spacing": "0.04em",
+        "text-anchor": m.mode === "left" ? "end" : "middle",
+        fill: "currentColor",
+        "fill-opacity": m.op.toFixed(2),
+      });
+      textEl.textContent = m.label;
+    });
+  }
+
+  const offscreen = document.createElement("canvas");
+  const offCtx = offscreen.getContext("2d", { alpha: true })!;
+  let cw = 1,
+    ch = 1,
+    scaleToStage = 1,
+    offX = 0,
+    offY = 0;
+
+  function fillTaperedSlice(c: CanvasRenderingContext2D, pts: Pt[], i0: number, i1: number, hwFn: (p: Pt, u: number) => number) {
+    const len = i1 - i0;
+    if (len < 3) return;
+    c.beginPath();
+    for (let i = i0; i <= i1; i++) {
+      const p = pts[i]!;
+      const hw = hwFn(p, (i - i0) / len);
+      if (i === i0) c.moveTo(p.x + p.nx * hw, p.y + p.ny * hw);
+      else c.lineTo(p.x + p.nx * hw, p.y + p.ny * hw);
+    }
+    for (let i = i1; i >= i0; i--) {
+      const p = pts[i]!;
+      const hw = hwFn(p, (i - i0) / len);
+      c.lineTo(p.x - p.nx * hw, p.y - p.ny * hw);
+    }
+    c.closePath();
+    c.fill();
+  }
+
+  function isDarkMode() {
+    return !document.documentElement.classList.contains("light");
+  }
+
+  function bakeStaticLayer() {
+    const rect = hero.getBoundingClientRect();
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    cw = Math.max(1, Math.round(rect.width * dpr));
+    ch = Math.max(1, Math.round(rect.height * dpr));
+    canvas.width = cw;
+    canvas.height = ch;
+    offscreen.width = cw;
+    offscreen.height = ch;
+
+    scaleToStage = Math.max(cw / VW, ch / VH);
+    offX = (cw - VW * scaleToStage) * 0.5;
+    offY = (ch - VH * scaleToStage) * 0.5;
+
+    offCtx.setTransform(1, 0, 0, 1, 0, 0);
+    offCtx.clearRect(0, 0, cw, ch);
+    offCtx.setTransform(scaleToStage, 0, 0, scaleToStage, offX, offY);
+
+    const rgb = isDarkMode() ? "243,243,241" : "17,17,19";
+    const extGrad = offCtx.createLinearGradient(0, 0, VW, 0);
+    extGrad.addColorStop(0.0, `rgba(${rgb},0.08)`);
+    extGrad.addColorStop(0.35, `rgba(${rgb},0.14)`);
+    extGrad.addColorStop(0.6, `rgba(${rgb},0.46)`);
+    extGrad.addColorStop(0.84, `rgba(${rgb},0.62)`);
+    extGrad.addColorStop(1.0, `rgba(${rgb},0.16)`);
+
+    offCtx.fillStyle = extGrad;
+    extLines.forEach(({ pts, major }) => {
+      fillTaperedSlice(offCtx, pts, 0, pts.length - 1, (p, u) => {
+        const swell = Math.exp(-Math.pow((Math.hypot(p.x - CX, p.y - CY) - 160) / 135, 2));
+        const ends = Math.sin(Math.pow(u, 0.88) * Math.PI);
+        return ((major ? 0.22 : 0.14) + swell * (major ? 0.58 : 0.3)) * (0.3 + 0.7 * ends);
+      });
+    });
+
+    const whGrad = offCtx.createRadialGradient(CX, CY, 12, CX, CY, 390);
+    whGrad.addColorStop(0.0, `rgba(${rgb},0.62)`);
+    whGrad.addColorStop(0.32, `rgba(${rgb},0.44)`);
+    whGrad.addColorStop(0.72, `rgba(${rgb},0.20)`);
+    whGrad.addColorStop(1.0, `rgba(${rgb},0.04)`);
+
+    offCtx.fillStyle = whGrad;
+    whLines.forEach(({ pts, principal }) => {
+      fillTaperedSlice(offCtx, pts, 0, pts.length - 1, (_p, u) => {
+        const birth = Math.min(1, u / 0.14);
+        const swell = Math.exp(-Math.pow((u - 0.22) / 0.28, 2));
+        const far = Math.max(0.06, 1 - Math.pow(u, 1.35));
+        return 0.06 + birth * (0.14 + swell * (principal ? 0.72 : 0.42)) * far;
+      });
+    });
+  }
+
+  const FIL_STEPS = 16;
+  const bufLX = new Float32Array(FIL_STEPS + 1);
+  const bufLY = new Float32Array(FIL_STEPS + 1);
+  const bufRX = new Float32Array(FIL_STEPS + 1);
+  const bufRY = new Float32Array(FIL_STEPS + 1);
+  const profileCache = new Float32Array(FIL_STEPS + 1);
+  for (let k = 0; k <= FIL_STEPS; k++) {
+    const u = k / FIL_STEPS;
+    profileCache[k] = Math.pow(Math.sin(u * Math.PI), 1.55) * (0.72 + 0.42 * u);
+  }
+
+  function drawSmoothFilament(c: CanvasRenderingContext2D, pts: Pt[], fStart: number, fEnd: number, peakHW: number) {
+    const span = fEnd - fStart;
+    if (span < 1.5) return;
+    const maxIdx = pts.length - 1;
+    for (let k = 0; k <= FIL_STEPS; k++) {
+      const fPos = fStart + (k / FIL_STEPS) * span;
+      const clamped = fPos <= 0 ? 0 : fPos >= maxIdx ? maxIdx : fPos;
+      const idx = clamped | 0;
+      const frac = clamped - idx;
+      const a = pts[idx]!;
+      const b = idx < maxIdx ? pts[idx + 1]! : a;
+      const x = a.x + (b.x - a.x) * frac;
+      const y = a.y + (b.y - a.y) * frac;
+      const nx = a.nx + (b.nx - a.nx) * frac;
+      const ny = a.ny + (b.ny - a.ny) * frac;
+      const hw = peakHW * profileCache[k]!;
+      bufLX[k] = x + nx * hw;
+      bufLY[k] = y + ny * hw;
+      bufRX[k] = x - nx * hw;
+      bufRY[k] = y - ny * hw;
+    }
+    c.beginPath();
+    c.moveTo(bufLX[0]!, bufLY[0]!);
+    for (let k = 1; k <= FIL_STEPS; k++) c.lineTo(bufLX[k]!, bufLY[k]!);
+    for (let k = FIL_STEPS; k >= 0; k--) c.lineTo(bufRX[k]!, bufRY[k]!);
+    c.closePath();
+    c.fill();
+  }
+
+  function renderFrame(now: number) {
+    const dt = Math.min(50, now - lastTs);
+    lastTs = now;
+
+    if (visible) {
+      if (!hoveringCarousel) {
+        slideElapsed += dt;
+        if (slideElapsed >= SLIDE_DURATION) {
+          slideElapsed = 0;
+          swapSlide(slideIdx + 1);
+        }
+      }
+      progBars.forEach((bar, i) => {
+        if (i < slideIdx) bar.style.transform = "scaleX(1)";
+        else if (i === slideIdx) bar.style.transform = `scaleX(${(slideElapsed / SLIDE_DURATION).toFixed(4)})`;
+        else bar.style.transform = "scaleX(0)";
+      });
+
+      tAnim += dt * 0.001;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, cw, ch);
+      ctx.drawImage(offscreen, 0, 0);
+
+      ctx.setTransform(scaleToStage, 0, 0, scaleToStage, offX, offY);
+      const dark = isDarkMode();
+      const bright = dark ? "255,255,255" : "9,9,11";
+
+      const WH_CYCLE = 12.0;
+      for (let i = 0; i < whLines.length; i++) {
+        const { pts, principal } = whLines[i]!;
+        const n = pts.length;
+        if (n < 24) continue;
+        const segLen = principal ? 26 : 19;
+        const peakHW = principal ? 1.12 : 0.72;
+        for (let wave = 0; wave < 2; wave++) {
+          const p = (tAnim / WH_CYCLE + i / whLines.length + wave * 0.5) % 1.0;
+          const headF = -segLen * 0.35 + p * (n + segLen * 0.7);
+          const f0 = Math.max(0, headF - segLen);
+          const f1 = Math.min(n - 1, headF);
+          if (f1 - f0 < 2.0) continue;
+          const midFrac = ((f0 + f1) * 0.5) / n;
+          const envAlpha =
+            Math.sin(Math.min(1, midFrac / 0.12) * Math.PI * 0.5) *
+            Math.max(0, 1 - Math.pow(midFrac, 1.45));
+          const alpha = envAlpha * (principal ? (dark ? 0.88 : 0.82) : dark ? 0.52 : 0.48);
+          if (alpha < 0.02) continue;
+          ctx.fillStyle = `rgba(${bright},${alpha.toFixed(3)})`;
+          drawSmoothFilament(ctx, pts, f0, f1, peakHW);
+        }
+      }
+
+      const EXT_CYCLE = 17.0;
+      for (let k = 0; k < extLines.length; k += 4) {
+        const { pts, major } = extLines[k]!;
+        const n = pts.length;
+        if (n < 30) continue;
+        const segLen = 28;
+        const p = (tAnim / EXT_CYCLE + k * 0.13) % 1.0;
+        const headF = p * (n + segLen);
+        const f0 = Math.max(0, headF - segLen);
+        const f1 = Math.min(n - 1, headF);
+        if (f1 - f0 < 2.0) continue;
+        const midPt = pts[((f0 + f1) * 0.5) | 0]!;
+        const rightMask = Math.max(0, Math.min(1, (midPt.x - 360) / 280));
+        const alpha = rightMask * (major ? 0.56 : 0.34);
+        if (alpha < 0.02) continue;
+        ctx.fillStyle = `rgba(${bright},${alpha.toFixed(3)})`;
+        drawSmoothFilament(ctx, pts, f0, f1, major ? 0.88 : 0.56);
+      }
+    }
+    requestAnimationFrame(renderFrame);
+  }
+
+  btnTheme.addEventListener("click", () => {
+    const nextLight = !document.documentElement.classList.contains("light");
+    document.documentElement.classList.toggle("light", nextLight);
+    btnTheme.textContent = nextLight ? "Dark" : "Light";
+    bakeStaticLayer();
+  });
+
+  window.addEventListener("resize", bakeStaticLayer);
+  buildMarksSVG();
+  applySlideDOM(0);
+  bakeStaticLayer();
+  requestAnimationFrame(renderFrame);
+</script>

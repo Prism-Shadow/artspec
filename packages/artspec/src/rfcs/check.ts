@@ -1,0 +1,333 @@
+import { execFileSync } from "node:child_process";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import type { ArtspecConfig, RfcConfig } from "../config.js";
+import { DEFAULT_CONFIG } from "../config.js";
+import { compareSemver, isSemver } from "../semver.js";
+
+const FORBIDDEN_HEADER_LINES = [
+  /^\s*-\s*(?:PRFC PR|RFC PR|Implementation PR|Updated by)\s*[:：]/i,
+  /^\s*>\s*(?:-\s*)?\*\*(?:Rev|修订|Source|来源|Unmerged revision|未合并修订)\*\*/,
+];
+
+function escapeRe(s: string): string {
+  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/** Split Markdown into header (before first `## `) and body, ignoring fenced code blocks. */
+export function splitDoc(text: string): { header: string; body: string } {
+  const lines = text.replace(/\r\n/g, "\n").split("\n");
+  let fence: string | null = null;
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i]!;
+    const f = /^\s{0,3}(`{3,}|~{3,})/.exec(line);
+    if (f) {
+      if (!fence) fence = f[1]![0]!;
+      else if (f[1]![0] === fence) fence = null;
+      continue;
+    }
+    if (!fence && /^##\s/.test(line)) {
+      return { header: lines.slice(0, i).join("\n"), body: lines.slice(i).join("\n") };
+    }
+  }
+  return { header: lines.join("\n"), body: "" };
+}
+
+/** Map of `## <heading>` sections in insertion order, stripping HTML comments and ignoring code fences. */
+export function sections(body: string): Map<string, string[]> {
+  const out = new Map<string, string[]>();
+  let current: string | null = null;
+  let fence: string | null = null;
+  for (const line of body.replace(/<!--[\s\S]*?-->/g, "").split("\n")) {
+    const f = /^\s{0,3}(`{3,}|~{3,})/.exec(line);
+    if (f) {
+      if (!fence) fence = f[1]![0]!;
+      else if (f[1]![0] === fence) fence = null;
+    }
+    const h = !fence && /^##\s+(.+?)\s*$/.exec(line);
+    if (h) {
+      current = h[1]!;
+      out.set(current, []);
+      continue;
+    }
+    if (current !== null) out.get(current)!.push(line);
+  }
+  return out;
+}
+
+/** All `### <version>` headings inside `## <heading>`, or `null` when that section is absent. */
+export function versionsOf(text: string, heading: string): string[] | null {
+  const lines = sections(splitDoc(text).body).get(heading);
+  if (!lines) return null;
+  return lines.flatMap((line) => {
+    const m = /^###\s+(.+?)\s*$/.exec(line);
+    return m?.[1] ? [m[1]] : [];
+  });
+}
+
+function highest(versions: readonly string[]): string | undefined {
+  return versions.filter(isSemver).sort(compareSemver).at(-1);
+}
+
+function checkInvariants(
+  name: string,
+  text: string,
+  heading: string,
+  changesHeading: string,
+  config: RfcConfig,
+  errors: string[],
+): boolean {
+  const secMap = sections(splitDoc(text).body);
+  const lines = secMap.get(heading);
+  if (!lines) return false;
+
+  if (config.invariantsBeforeChanges) {
+    const names = [...secMap.keys()];
+    const invIdx = names.indexOf(heading);
+    const chgIdx = names.indexOf(changesHeading);
+    if (chgIdx >= 0 && invIdx !== chgIdx - 1) {
+      errors.push(`${name}: ## ${heading} must appear immediately before ## ${changesHeading}`);
+    }
+  }
+
+  const nonEmpty = lines.filter((l) => l.trim().length > 0);
+  if (nonEmpty.length === 0) {
+    errors.push(`${name}: ## ${heading} is empty; omit it when there are no invariants`);
+    return true;
+  }
+
+  if (config.invariantsStyle === "blockquote" || lines.some((l) => /^###\s+/.test(l))) {
+    let entry: string | null = null;
+    let stated = false;
+    const close = () => {
+      if (entry !== null && !stated) {
+        errors.push(`${name}: invariant "${entry}" has no one-sentence "> …" statement`);
+      }
+    };
+    for (const line of lines) {
+      const h = /^###\s+(.+?)\s*$/.exec(line);
+      if (h) {
+        close();
+        entry = h[1]!;
+        stated = false;
+      } else if (entry !== null && !stated && /^\s*>\s*\S/.test(line)) {
+        stated = true;
+      }
+    }
+    close();
+    if (config.invariantsStyle === "blockquote" && entry === null) {
+      errors.push(`${name}: ## ${heading} must contain ### <Name> entries with a "> …" statement`);
+    }
+  } else if (config.invariantsStyle === "bullet") {
+    const hasBullet = nonEmpty.some((l) => /^\s*[-*]\s+\S/.test(l));
+    if (!hasBullet) {
+      errors.push(`${name}: ## ${heading} must list concrete bullet entries`);
+    }
+  }
+
+  return true;
+}
+
+export interface CheckRfcsOptions {
+  rfcs?: Partial<RfcConfig>;
+  languages?: readonly string[];
+}
+
+/**
+ * Validate all RFC documents in `files` (`filename -> text`).
+ * When `base` is provided, also enforces SemVer version bump on body edits of landed RFCs.
+ */
+export function checkRfcs(
+  files: ReadonlyMap<string, string>,
+  base: ReadonlyMap<string, string> | null = null,
+  options: CheckRfcsOptions | ArtspecConfig = DEFAULT_CONFIG,
+): string[] {
+  const rfcs: RfcConfig = {
+    ...DEFAULT_CONFIG.rfcs,
+    ...("rfcs" in options ? options.rfcs : {}),
+    headings: {
+      ...DEFAULT_CONFIG.rfcs.headings,
+      ...("rfcs" in options ? options.rfcs?.headings : {}),
+    },
+  };
+  const languages = options.languages?.length ? [...options.languages] : ["en"];
+  const primaryLang = languages[0]!;
+  const secondaryLangs = languages.slice(1);
+  const secondaryPattern = secondaryLangs.length
+    ? `(?:\\.(${secondaryLangs.map(escapeRe).join("|")}))?`
+    : "";
+
+  const errors: string[] = [];
+  const docName = new RegExp(`^${escapeRe(rfcs.prefix)}-(\\d{4})-[a-z0-9-]+${secondaryPattern}\\.md$`);
+  const anyDoc = new RegExp(`^${escapeRe(rfcs.prefix)}-`);
+  const numbers = new Map<string, string[]>();
+  const invariantsPresent = new Map<string, Map<string, boolean>>();
+
+  for (const [name, text] of [...files].sort(([a], [b]) => a.localeCompare(b))) {
+    if (!anyDoc.test(name)) continue;
+    const m = docName.exec(name);
+    if (!m) {
+      const example =
+        secondaryLangs.length > 0
+          ? `${rfcs.prefix}-NNNN-slug.md and ${rfcs.prefix}-NNNN-slug.${secondaryLangs[0]}.md`
+          : `${rfcs.prefix}-NNNN-slug.md`;
+      errors.push(`${name}: file names must follow ${example}`);
+      continue;
+    }
+
+    const num = m[1]!;
+    const lang = m[2] ?? primaryLang;
+    const isPrimary = lang === primaryLang;
+    const baseName = isPrimary
+      ? name.replace(/\.md$/, "")
+      : name.replace(new RegExp(`\\.${escapeRe(lang)}\\.md$`), "");
+
+    // Check counterpart existence across all configured languages
+    if (isPrimary) {
+      const slugs = numbers.get(num) ?? [];
+      slugs.push(name);
+      numbers.set(num, slugs);
+      for (const sec of secondaryLangs) {
+        const pair = `${baseName}.${sec}.md`;
+        if (!files.has(pair)) {
+          errors.push(`${name}: its ${sec} counterpart ${pair} is missing`);
+        }
+      }
+    } else {
+      const primaryFile = `${baseName}.md`;
+      if (!files.has(primaryFile)) {
+        errors.push(`${name}: its ${primaryLang} counterpart ${primaryFile} is missing`);
+      }
+    }
+
+    // Forbidden hand-kept PR / Rev header lines
+    const { header, body } = splitDoc(text);
+    const headings = rfcs.headings[lang] ?? rfcs.headings[primaryLang] ?? { changes: "Changes", invariants: "Invariants" };
+
+    for (const line of header.split("\n")) {
+      if (FORBIDDEN_HEADER_LINES.some((re) => re.test(line))) {
+        errors.push(
+          `${name}: the header line "${line.trim()}" is kept by hand; related pull requests come from labels and the version from ## ${headings.changes}`,
+        );
+      }
+    }
+
+    // Required sections (checked on primary language; Changes required on every language)
+    const present = sections(body);
+    if (isPrimary) {
+      for (const section of rfcs.requiredSections) {
+        if (!present.has(section)) errors.push(`${name}: missing section ## ${section}`);
+      }
+    } else if (!present.has(headings.changes)) {
+      errors.push(`${name}: missing section ## ${headings.changes}`);
+    }
+
+    // SemVer `## Changes`
+    const changes = versionsOf(text, headings.changes);
+    if (changes !== null) {
+      if (changes.length === 0) {
+        errors.push(`${name}: ## ${headings.changes} has no ### vX.Y.Z heading`);
+      }
+      for (const v of changes) {
+        if (!isSemver(v)) {
+          errors.push(`${name}: "### ${v}" is not a SemVer 2.0 version (v1.0.0, v1.1.0, …)`);
+        }
+      }
+    }
+
+    // Optional `## Invariants`
+    const hasInv = checkInvariants(name, text, headings.invariants, headings.changes, rfcs, errors);
+    if (!invariantsPresent.has(baseName)) invariantsPresent.set(baseName, new Map());
+    invariantsPresent.get(baseName)!.set(lang, hasInv);
+
+    // Cross-language version parity
+    if (!isPrimary) {
+      const primaryFile = `${baseName}.md`;
+      const primaryHeadings = rfcs.headings[primaryLang] ?? { changes: "Changes", invariants: "Invariants" };
+      if (files.has(primaryFile)) {
+        const primaryVersions = versionsOf(files.get(primaryFile)!, primaryHeadings.changes) ?? [];
+        const ownVersions = changes ?? [];
+        if (primaryVersions.slice().sort().join() !== ownVersions.slice().sort().join()) {
+          errors.push(`${name}: its ## ${headings.changes} versions differ from ${primaryFile}'s`);
+        }
+      }
+    }
+
+    // Revision bump check against git base
+    if (base?.has(name)) {
+      const before = splitDoc(base.get(name)!).body.trim();
+      const after = body.trim();
+      if (before !== after) {
+        const was = highest(versionsOf(base.get(name)!, headings.changes) ?? []);
+        const now = highest(changes ?? []);
+        if (!now || (was && compareSemver(now, was) <= 0)) {
+          errors.push(
+            `${name}: its body changed, so ## ${headings.changes} needs a version above ${was ?? "none"}`,
+          );
+        }
+      }
+    } else if (base && changes === null && rfcs.changesForNew) {
+      errors.push(`${name}: a new RFC starts its ## ${headings.changes} at ### v1.0.0`);
+    }
+  }
+
+  // Cross-language Invariants pairing check
+  for (const [baseName, langMap] of invariantsPresent) {
+    if (langMap.size < 2) continue;
+    const anyHas = [...langMap.values()].some(Boolean);
+    if (!anyHas) continue;
+    for (const [lang, has] of langMap) {
+      if (!has) {
+        const fileName = lang === primaryLang ? `${baseName}.md` : `${baseName}.${lang}.md`;
+        const h = rfcs.headings[lang]?.invariants ?? "Invariants";
+        errors.push(`${fileName}: missing ## ${h} section present in its counterpart`);
+      }
+    }
+  }
+
+  // Duplicate number check
+  for (const [number, names] of numbers) {
+    if (names.length > 1 && !rfcs.duplicateAllowed.includes(number)) {
+      errors.push(`${rfcs.prefix}-${number} is used by ${names.join(", ")}`);
+    }
+  }
+
+  return errors;
+}
+
+export function readGitDirFiles(ref: string, dir: string, cwd = process.cwd()): Map<string, string> | null {
+  try {
+    const listing = execFileSync("git", ["ls-tree", "--name-only", `${ref}:${dir}`], {
+      cwd,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
+    const base = new Map<string, string>();
+    for (const name of listing.split("\n").filter(Boolean)) {
+      if (!name.endsWith(".md")) continue;
+      base.set(
+        name,
+        execFileSync("git", ["show", `${ref}:${dir}/${name}`], {
+          cwd,
+          encoding: "utf8",
+          maxBuffer: 16 << 20,
+        }),
+      );
+    }
+    return base;
+  } catch {
+    return null;
+  }
+}
+
+export function readLocalRfcFiles(rootDir: string, dir = "rfcs"): Map<string, string> {
+  const full = join(rootDir, dir);
+  const files = new Map<string, string>();
+  if (!existsSync(full)) return files;
+  for (const name of readdirSync(full)) {
+    if (name.endsWith(".md")) {
+      files.set(name, readFileSync(join(full, name), "utf8"));
+    }
+  }
+  return files;
+}
