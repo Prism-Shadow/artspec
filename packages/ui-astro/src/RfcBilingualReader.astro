@@ -1,12 +1,6 @@
 ---
-export interface BilingualPair {
-  isSectionStart?: boolean;
-  enHtml: string;
-  zhHtml: string;
-}
-
 export interface Props {
-  pairs: readonly BilingualPair[];
+  bilingualHtml?: string;
   defaultMode?: "en" | "zh" | "bilingual";
   titleEn: string;
   titleZh?: string;
@@ -15,7 +9,7 @@ export interface Props {
 }
 
 const {
-  pairs,
+  bilingualHtml = "",
   defaultMode = "en",
   titleEn,
   titleZh,
@@ -23,7 +17,7 @@ const {
   sourceZh,
 } = Astro.props;
 
-const hasBilingual = Boolean(titleZh && pairs.length > 0);
+const hasBilingual = Boolean(titleZh && bilingualHtml);
 const metaPayload = JSON.stringify({
   defaultMode,
   hasBilingual,
@@ -49,40 +43,12 @@ const metaPayload = JSON.stringify({
     )
   }
 
-  <!-- W3C-style parallel EN / 中文 bilingual view -->
+  <!-- W3C-style top-to-bottom merged EN / 中文 bilingual view -->
   {
     hasBilingual && (
-      <div data-lang-pane="bilingual" class:list={["mt-6", defaultMode !== "bilingual" && "hidden"]}>
-        <div class="mb-4 hidden grid-cols-2 gap-8 border-b border-current/12 pb-2 font-mono text-[11px] uppercase tracking-[0.18em] opacity-45 md:grid">
-          <span>English</span>
-          <span>中文对照</span>
-        </div>
-
-        <div class="space-y-1">
-          {pairs.map((pair) => (
-            <div
-              class:list={[
-                "group grid grid-cols-1 gap-3 rounded-lg px-2 py-1.5 transition-colors hover:bg-current/[0.03] md:grid-cols-2 md:gap-8",
-                pair.isSectionStart && "mt-5 border-t border-current/10 pt-5",
-              ]}
-            >
-              <div class="artspec-prose min-w-0 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0" set:html={pair.enHtml} />
-              <div
-                class="artspec-prose min-w-0 border-l-2 border-current/10 pl-3 opacity-85 md:border-l md:border-current/8 md:pl-6 [&>*:first-child]:mt-0 [&>*:last-child]:mb-0"
-                set:html={pair.zhHtml}
-              />
-            </div>
-          ))}
-        </div>
-
-        <div class="mt-8 grid grid-cols-1 gap-8 border-t border-current/12 pt-4 md:grid-cols-2">
-          <div class="min-w-0">
-            <slot name="changes-en" />
-          </div>
-          <div class="min-w-0">
-            <slot name="changes-zh" />
-          </div>
-        </div>
+      <div data-lang-pane="bilingual" class:list={[defaultMode !== "bilingual" && "hidden"]}>
+        <div class="artspec-prose artspec-bilingual mt-6" set:html={bilingualHtml} />
+        <slot name="changes-bilingual" />
       </div>
     )
   }
@@ -112,12 +78,17 @@ const metaPayload = JSON.stringify({
       en: document.querySelector<HTMLElement>('[data-meta-pane="en"]'),
       zh: document.querySelector<HTMLElement>('[data-meta-pane="zh"]'),
     };
-    const shell = document.querySelector<HTMLElement>("[data-artspec-shell-root]");
-    const article = document.querySelector<HTMLElement>("[data-artspec-article]");
-    const tocAside = document.querySelector<HTMLElement>("[data-artspec-toc-aside]");
     const titleEl = document.querySelector<HTMLElement>("[data-artspec-page-title]");
     const sourceEl = document.querySelector<HTMLElement>("[data-artspec-source-path]");
     const btns = [...document.querySelectorAll<HTMLButtonElement>("[data-artspec-lang-btn]")];
+
+    let zhTitleSub: HTMLElement | null = null;
+    if (titleEl && cfg.hasBilingual) {
+      zhTitleSub = document.createElement("p");
+      zhTitleSub.className = "mt-1.5 text-lg font-normal opacity-60 hidden";
+      zhTitleSub.textContent = cfg.titleZh;
+      titleEl.insertAdjacentElement("afterend", zhTitleSub);
+    }
 
     function applyMode(mode: "en" | "zh" | "bilingual", persist = true) {
       if (!cfg.hasBilingual && mode !== "en") mode = "en";
@@ -133,12 +104,10 @@ const metaPayload = JSON.stringify({
       }
 
       if (titleEl) {
-        titleEl.textContent =
-          mode === "zh"
-            ? cfg.titleZh
-            : mode === "bilingual"
-              ? `${cfg.titleEn}`
-              : cfg.titleEn;
+        titleEl.textContent = mode === "zh" ? cfg.titleZh : cfg.titleEn;
+      }
+      if (zhTitleSub) {
+        zhTitleSub.classList.toggle("hidden", mode !== "bilingual");
       }
       if (sourceEl) {
         sourceEl.textContent =
@@ -147,20 +116,6 @@ const metaPayload = JSON.stringify({
             : mode === "bilingual"
               ? `${cfg.sourceEn}  ·  ${cfg.sourceZh}`
               : cfg.sourceEn;
-      }
-
-      // Widen reading column cleanly in W3C parallel bilingual mode
-      const isParallel = mode === "bilingual";
-      if (article) {
-        article.classList.toggle("max-w-3xl", !isParallel);
-        article.classList.toggle("max-w-5xl", isParallel);
-      }
-      if (tocAside) {
-        tocAside.classList.toggle("xl:block", !isParallel);
-        tocAside.classList.toggle("hidden", isParallel);
-      }
-      if (shell) {
-        shell.classList.toggle("xl:grid-cols-[15rem_minmax(0,1fr)_14rem]", !isParallel);
       }
 
       btns.forEach((btn) => {
@@ -186,7 +141,6 @@ const metaPayload = JSON.stringify({
       });
     });
 
-    // Respect URL ?mode=bilingual or persisted bilingual preference
     const params = new URLSearchParams(window.location.search);
     const queryMode = params.get("mode");
     let initial: "en" | "zh" | "bilingual" = cfg.defaultMode;

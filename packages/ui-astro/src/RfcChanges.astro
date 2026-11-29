@@ -3,11 +3,15 @@ import type { RfcChangeRelease, RfcRelatedPr, RfcStatus } from "artspec";
 
 export interface Props {
   heading: string;
+  zhHeading?: string;
   headingId?: string;
   releases: readonly RfcChangeRelease[];
+  zhReleases?: readonly RfcChangeRelease[];
 }
 
-const { heading, headingId, releases } = Astro.props;
+const { heading, zhHeading, headingId, releases, zhReleases } = Astro.props;
+
+const zhByVersion = new Map((zhReleases ?? []).map((r) => [r.version, r]));
 
 function slugify(text: string): string {
   return text
@@ -69,9 +73,10 @@ const sectionId = headingId ?? slugify(heading);
 <section class="artspec-rfc-changes mt-10">
   <h2
     id={sectionId}
-    class="mb-5 border-b border-current/12 pb-2 text-xl font-medium tracking-tight"
+    class="mb-5 flex flex-wrap items-baseline gap-x-3 border-b border-current/12 pb-2 text-xl font-medium tracking-tight"
   >
-    {heading}
+    <span>{heading}</span>
+    {zhHeading && <span class="text-base font-normal opacity-55">{zhHeading}</span>}
   </h2>
 
   <ol class="relative space-y-6 border-l border-current/15 pl-6">
@@ -79,6 +84,8 @@ const sectionId = headingId ?? slugify(heading);
       releases.map((rel, idx) => {
         const isLatest = idx === 0;
         const verId = slugify(rel.version);
+        const zhRel = zhByVersion.get(rel.version);
+        const itemCount = Math.max(rel.items.length, zhRel?.items.length ?? 0);
         return (
           <li class="relative">
             <span
@@ -139,14 +146,21 @@ const sectionId = headingId ?? slugify(heading);
               )}
             </div>
 
-            {rel.items.length > 0 && (
-              <ul class="mt-2.5 space-y-1.5 text-sm leading-relaxed opacity-80">
-                {rel.items.map((item) => (
-                  <li class="flex items-baseline gap-2">
-                    <span class="select-none opacity-40">·</span>
-                    <span set:html={formatInline(item)} />
-                  </li>
-                ))}
+            {itemCount > 0 && (
+              <ul class="mt-2.5 space-y-2 text-sm leading-relaxed">
+                {Array.from({ length: itemCount }).map((_, k) => {
+                  const enItem = rel.items[k];
+                  const zhItem = zhRel?.items[k];
+                  return (
+                    <li class="flex items-baseline gap-2">
+                      <span class="select-none opacity-40">·</span>
+                      <div class="min-w-0 space-y-0.5">
+                        {enItem && <div class="opacity-85" set:html={formatInline(enItem)} />}
+                        {zhItem && <div class="text-[0.92em] opacity-60" set:html={formatInline(zhItem)} />}
+                      </div>
+                    </li>
+                  );
+                })}
               </ul>
             )}
           </li>

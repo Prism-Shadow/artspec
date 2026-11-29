@@ -14,9 +14,10 @@ import {
   type SiteRfcDoc,
 } from "../lib/rfcs";
 import {
-  alignBilingualBlocks,
   extractTocHeadings,
-  renderRfcBlocks,
+  parseRfcBlocks,
+  renderBlockToHtml,
+  renderMergedBilingualHtml,
 } from "../lib/markdown";
 
 export interface Props {
@@ -35,18 +36,20 @@ const hasDiff = doc.diffSources.length >= 2 || doc.openPrCount > 0;
 const changesEn = doc.changesEn;
 const changesZh = doc.changesZh ?? doc.changesEn;
 
-const enBlocks = renderRfcBlocks(doc.rawEn, {
+const enBlocks = parseRfcBlocks(doc.rawEn, {
   stripHeaderFields: true,
   stripChangesSection: Boolean(changesEn && changesEn.releases.length > 0),
 });
 const zhBlocks = doc.rawZh
-  ? renderRfcBlocks(doc.rawZh, {
+  ? parseRfcBlocks(doc.rawZh, {
       stripHeaderFields: true,
       stripChangesSection: Boolean(changesZh && changesZh.releases.length > 0),
     })
   : [];
 
-const bilingualPairs = hasZh ? alignBilingualBlocks(enBlocks, zhBlocks) : [];
+const enHtml = enBlocks.map(renderBlockToHtml).join("\n");
+const zhHtml = zhBlocks.map(renderBlockToHtml).join("\n");
+const bilingualHtml = hasZh ? renderMergedBilingualHtml(enBlocks, zhBlocks) : "";
 
 const titleEnFull = `${doc.number} ${doc.titleEn}`;
 const titleZhFull = doc.titleZh ? `${doc.number} ${doc.titleZh}` : titleEnFull;
@@ -174,9 +177,9 @@ const isZh = defaultLang === "zh";
     <!-- Diff Mode Panel (Version Compare + Open PR Requested Changes) -->
     {hasDiff && <RfcDiffPanel sources={doc.diffSources} defaultLang={defaultLang} />}
 
-    <!-- W3C Reading Body (EN / 中文 / 中英对照) -->
+    <!-- W3C Vertical Bilingual Reading Body (EN / 中文 / 中英对照) -->
     <RfcBilingualReader
-      pairs={bilingualPairs}
+      bilingualHtml={bilingualHtml}
       defaultMode={defaultLang}
       titleEn={titleEnFull}
       titleZh={hasZh ? titleZhFull : undefined}
@@ -184,28 +187,27 @@ const isZh = defaultLang === "zh";
       sourceZh={hasZh ? sourceZh : undefined}
     >
       <Fragment slot="en">
-        <div class="artspec-prose mt-6" set:html={enBlocks.join("\n")} />
+        <div class="artspec-prose mt-6" set:html={enHtml} />
         {changesEn && changesEn.releases.length > 0 && (
           <RfcChanges heading={changesEn.heading} releases={changesEn.releases} />
         )}
       </Fragment>
 
       <Fragment slot="zh">
-        <div class="artspec-prose mt-6" set:html={zhBlocks.join("\n")} />
+        <div class="artspec-prose mt-6" set:html={zhHtml} />
         {changesZh && changesZh.releases.length > 0 && (
           <RfcChanges heading={changesZh.heading} releases={changesZh.releases} />
         )}
       </Fragment>
 
-      <Fragment slot="changes-en">
+      <Fragment slot="changes-bilingual">
         {changesEn && changesEn.releases.length > 0 && (
-          <RfcChanges heading={changesEn.heading} releases={changesEn.releases} />
-        )}
-      </Fragment>
-
-      <Fragment slot="changes-zh">
-        {changesZh && changesZh.releases.length > 0 && (
-          <RfcChanges heading={changesZh.heading} releases={changesZh.releases} />
+          <RfcChanges
+            heading={changesEn.heading}
+            zhHeading={changesZh?.heading}
+            releases={changesEn.releases}
+            zhReleases={changesZh?.releases}
+          />
         )}
       </Fragment>
     </RfcBilingualReader>

@@ -1,4 +1,3 @@
-import type { BilingualPair } from "@artspec/ui-astro/RfcBilingualReader.astro";
 import { withBase } from "./rfcs";
 
 function escapeHtml(text: string): string {
@@ -80,11 +79,16 @@ export interface RenderRfcMarkdownOptions {
   stripChangesSection?: boolean;
 }
 
-/**
- * Render an RFC Markdown document into an array of top-level HTML blocks, stripping HTML comments,
- * the leading H1, and optional header fields / Changes section.
- */
-export function renderRfcBlocks(raw: string, options: RenderRfcMarkdownOptions = {}): string[] {
+export type MdBlock =
+  | { kind: "heading"; level: number; id: string; html: string }
+  | { kind: "paragraph"; html: string }
+  | { kind: "blockquote"; html: string }
+  | { kind: "list"; ordered: boolean; items: string[] }
+  | { kind: "code"; raw: string; html: string }
+  | { kind: "table"; html: string };
+
+/** Parse an RFC Markdown document into structured blocks. */
+export function parseRfcBlocks(raw: string, options: RenderRfcMarkdownOptions = {}): MdBlock[] {
   let cleaned = raw.replace(/\r\n/g, "\n").replace(/<!--[\s\S]*?-->/g, "");
   if (options.stripChangesSection) {
     const m = /^##\s+(?:Changes|变更记录)\s*$/m.exec(cleaned);
@@ -96,7 +100,7 @@ export function renderRfcBlocks(raw: string, options: RenderRfcMarkdownOptions =
     }
   }
   const lines = cleaned.split("\n");
-  const out: string[] = [];
+  const out: MdBlock[] = [];
   let i = 0;
 
   // Skip leading blank lines, leading H1, and optional sibling language switcher line
@@ -134,7 +138,8 @@ export function renderRfcBlocks(raw: string, options: RenderRfcMarkdownOptions =
         i++;
       }
       if (i < lines.length) i++;
-      out.push(`<pre><code>${escapeHtml(codeLines.join("\n"))}</code></pre>`);
+      const codeRaw = codeLines.join("\n");
+      out.push({ kind: "code", raw: codeRaw, html: `<pre><code>${escapeHtml(codeRaw)}</code></pre>` });
       continue;
     }
 
@@ -143,8 +148,7 @@ export function renderRfcBlocks(raw: string, options: RenderRfcMarkdownOptions =
     if (hMatch) {
       const level = hMatch[1]!.length;
       const text = hMatch[2]!.trim();
-      const id = slugifyHeading(text);
-      out.push(`<h${level} id="${escapeHtml(id)}">${renderInline(text)}</h${level}>`);
+      out.push({ kind: "heading", level, id: slugifyHeading(text), html: renderInline(text) });
       i++;
       continue;
     }
@@ -156,7 +160,7 @@ export function renderRfcBlocks(raw: string, options: RenderRfcMarkdownOptions =
         qLines.push(lines[i]!.trim().replace(/^>\s?/, ""));
         i++;
       }
-      out.push(`<blockquote><p>${renderInline(qLines.join(" "))}</p></blockquote>`);
+      out.push({ kind: "blockquote", html: renderInline(qLines.join(" ")) });
       continue;
     }
 
@@ -178,7 +182,7 @@ export function renderRfcBlocks(raw: string, options: RenderRfcMarkdownOptions =
       }
       const thead = `<thead><tr>${headers.map((h) => `<th>${renderInline(h)}</th>`).join("")}</tr></thead>`;
       const tbody = `<tbody>${rows.map((r) => `<tr>${r.map((c) => `<td>${renderInline(c)}</td>`).join("")}</tr>`).join("")}</tbody>`;
-      out.push(`<table>${thead}${tbody}</table>`);
+      out.push({ kind: "table", html: `<table>${thead}${tbody}</table>` });
       continue;
     }
 
@@ -186,10 +190,10 @@ export function renderRfcBlocks(raw: string, options: RenderRfcMarkdownOptions =
     if (/^[-*]\s+/.test(trimmed)) {
       const items: string[] = [];
       while (i < lines.length && /^[-*]\s+/.test(lines[i]!.trim())) {
-        items.push(`<li>${renderInline(lines[i]!.trim().replace(/^[-*]\s+/, ""))}</li>`);
+        items.push(renderInline(lines[i]!.trim().replace(/^[-*]\s+/, "")));
         i++;
       }
-      out.push(`<ul>${items.join("")}</ul>`);
+      out.push({ kind: "list", ordered: false, items });
       continue;
     }
 
@@ -197,10 +201,10 @@ export function renderRfcBlocks(raw: string, options: RenderRfcMarkdownOptions =
     if (/^\d+\.\s+/.test(trimmed)) {
       const items: string[] = [];
       while (i < lines.length && /^\d+\.\s+/.test(lines[i]!.trim())) {
-        items.push(`<li>${renderInline(lines[i]!.trim().replace(/^\d+\.\s+/, ""))}</li>`);
+        items.push(renderInline(lines[i]!.trim().replace(/^\d+\.\s+/, "")));
         i++;
       }
-      out.push(`<ol>${items.join("")}</ol>`);
+      out.push({ kind: "list", ordered: true, items });
       continue;
     }
 
@@ -214,21 +218,39 @@ export function renderRfcBlocks(raw: string, options: RenderRfcMarkdownOptions =
       pLines.push(lines[i]!.trim());
       i++;
     }
-    out.push(`<p>${renderInline(pLines.join(" "))}</p>`);
+    out.push({ kind: "paragraph", html: renderInline(pLines.join(" ")) });
   }
 
   return out;
 }
 
-export function renderRfcMarkdown(raw: string, options: RenderRfcMarkdownOptions = {}): string {
-  return renderRfcBlocks(raw, options).join("\n");
+export function renderBlockToHtml(block: MdBlock): string {
+  switch (block.kind) {
+    case "heading":
+      return `<h${block.level} id="${escapeHtml(block.id)}">${block.html}</h${block.level}>`;
+    case "paragraph":
+      return `<p>${block.html}</p>`;
+    case "blockquote":
+      return `<blockquote><p>${block.html}</p></blockquote>`;
+    case "list": {
+      const tag = block.ordered ? "ol" : "ul";
+      return `<${tag}>${block.items.map((it) => `<li>${it}</li>`).join("")}</${tag}>`;
+    }
+    case "code":
+    case "table":
+      return block.html;
+  }
 }
 
-function splitIntoSections(blocks: readonly string[]): string[][] {
-  const sections: string[][] = [];
-  let cur: string[] = [];
+export function renderRfcMarkdown(raw: string, options: RenderRfcMarkdownOptions = {}): string {
+  return parseRfcBlocks(raw, options).map(renderBlockToHtml).join("\n");
+}
+
+function splitSections(blocks: readonly MdBlock[]): MdBlock[][] {
+  const sections: MdBlock[][] = [];
+  let cur: MdBlock[] = [];
   for (const b of blocks) {
-    if (/^<h2[\s>]/i.test(b) && cur.length > 0) {
+    if (b.kind === "heading" && b.level === 2 && cur.length > 0) {
       sections.push(cur);
       cur = [b];
     } else {
@@ -239,30 +261,93 @@ function splitIntoSections(blocks: readonly string[]): string[][] {
   return sections;
 }
 
+function renderMergedPair(en: MdBlock | undefined, zh: MdBlock | undefined): string {
+  if (!en && !zh) return "";
+  if (!zh && en) return renderBlockToHtml(en);
+  if (!en && zh) return `<div class="bilingual-zh-only">${renderBlockToHtml(zh)}</div>`;
+
+  // Both present: merge cleanly by block kind for W3C vertical (top-to-bottom) bilingual layout
+  if (en!.kind === "heading" && zh!.kind === "heading" && en!.level === zh!.level) {
+    return (
+      `<h${en!.level} id="${escapeHtml(en!.id)}" class="bilingual-heading">` +
+      `<span class="bilingual-heading-en">${en!.html}</span>` +
+      `<span class="bilingual-heading-zh">${zh!.html}</span>` +
+      `</h${en!.level}>`
+    );
+  }
+
+  if (en!.kind === "blockquote" && zh!.kind === "blockquote") {
+    return (
+      `<blockquote class="bilingual-quote">` +
+      `<p class="bilingual-en">${en!.html}</p>` +
+      `<p class="bilingual-zh">${zh!.html}</p>` +
+      `</blockquote>`
+    );
+  }
+
+  if (en!.kind === "list" && zh!.kind === "list" && en!.ordered === zh!.ordered) {
+    const tag = en!.ordered ? "ol" : "ul";
+    const n = Math.max(en!.items.length, zh!.items.length);
+    const items: string[] = [];
+    for (let k = 0; k < n; k++) {
+      const eItem = en!.items[k];
+      const zItem = zh!.items[k];
+      if (eItem && zItem) {
+        items.push(
+          `<li class="bilingual-li">` +
+            `<span class="bilingual-li-en">${eItem}</span>` +
+            `<span class="bilingual-li-zh">${zItem}</span>` +
+            `</li>`,
+        );
+      } else if (eItem) {
+        items.push(`<li>${eItem}</li>`);
+      } else if (zItem) {
+        items.push(`<li class="bilingual-zh-only">${zItem}</li>`);
+      }
+    }
+    return `<${tag} class="bilingual-list">${items.join("")}</${tag}>`;
+  }
+
+  if (en!.kind === "paragraph" && zh!.kind === "paragraph") {
+    return (
+      `<div class="bilingual-pair">` +
+      `<p class="bilingual-en">${en!.html}</p>` +
+      `<p class="bilingual-zh">${zh!.html}</p>` +
+      `</div>`
+    );
+  }
+
+  if (en!.kind === "code" && zh!.kind === "code" && en!.raw.trim() === zh!.raw.trim()) {
+    return en!.html;
+  }
+
+  return `${renderBlockToHtml(en!)}\n<div class="bilingual-zh-block">${renderBlockToHtml(zh!)}</div>`;
+}
+
 /**
- * Align English and Chinese HTML blocks section-by-section (snapping on every `<h2>`)
- * for W3C-style parallel bilingual rendering.
+ * Produce W3C-style top-to-bottom merged bilingual HTML:
+ * - Headings combine EN + ZH cleanly on one anchor
+ * - Paragraphs pair EN above ZH
+ * - Lists (`<ol>` / `<ul>`) merge item-by-item inside each `<li>`
+ * - Blockquotes / references merge EN + ZH inside a single unified quote box
  */
-export function alignBilingualBlocks(
-  enBlocks: readonly string[],
-  zhBlocks: readonly string[],
-): BilingualPair[] {
-  const enSecs = splitIntoSections(enBlocks);
-  const zhSecs = splitIntoSections(zhBlocks);
+export function renderMergedBilingualHtml(
+  enBlocks: readonly MdBlock[],
+  zhBlocks: readonly MdBlock[],
+): string {
+  const enSecs = splitSections(enBlocks);
+  const zhSecs = splitSections(zhBlocks);
   const count = Math.max(enSecs.length, zhSecs.length);
-  const pairs: BilingualPair[] = [];
+  const chunks: string[] = [];
 
   for (let s = 0; s < count; s++) {
     const eb = enSecs[s] ?? [];
     const zb = zhSecs[s] ?? [];
     const rows = Math.max(eb.length, zb.length);
     for (let r = 0; r < rows; r++) {
-      pairs.push({
-        isSectionStart: s > 0 && r === 0,
-        enHtml: eb[r] ?? "",
-        zhHtml: zb[r] ?? "",
-      });
+      const html = renderMergedPair(eb[r], zb[r]);
+      if (html) chunks.push(html);
     }
   }
-  return pairs;
+  return chunks.join("\n");
 }
