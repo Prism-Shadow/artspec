@@ -14,7 +14,7 @@ import { withBase } from "../lib/rfcs";
   <svg
     id="marks-svg"
     viewBox="0 0 1120 490"
-    preserveAspectRatio="xMidYMid slice"
+    preserveAspectRatio="none"
     xmlns="http://www.w3.org/2000/svg"
     class="pointer-events-none absolute inset-0 h-full w-full"
   >
@@ -23,17 +23,17 @@ import { withBase } from "../lib/rfcs";
 
   <div class="relative z-10 mx-auto flex min-h-[600px] lg:min-h-[640px] max-w-6xl flex-col justify-between px-6 py-7 sm:px-10">
     <!-- Top Archival Nav -->
-    <header class="flex items-center justify-between text-[11px] font-mono tracking-[0.22em] uppercase">
-      <div class="flex items-center gap-2.5 opacity-75">
+    <header class="flex items-center justify-between gap-2 text-[11px] font-mono tracking-[0.16em] sm:tracking-[0.22em] uppercase">
+      <div class="flex items-center gap-2 opacity-75">
         <svg width="20" height="18" viewBox="0 0 28 24" fill="none" aria-hidden="true">
           <path d="M1 12 C7 12, 10 4, 17 4 C22 4, 24 7, 27 9" stroke="currentColor" stroke-width="0.95" stroke-opacity="0.78" stroke-linecap="round" />
           <path d="M14.5 12 C16.8 9.2, 20.5 9.2, 27 12" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" />
           <path d="M1 16 C7 16, 11 20, 18 19 C22 18.5, 24.5 16.5, 27 15" stroke="currentColor" stroke-width="0.85" stroke-opacity="0.48" stroke-linecap="round" />
         </svg>
-        <span>Prism-Shadow / artspec</span>
+        <span><span class="hidden sm:inline">Prism-Shadow / </span>artspec</span>
       </div>
 
-      <nav class="flex items-center gap-5">
+      <nav class="flex items-center gap-3 sm:gap-5">
         <a href={withBase("rfcs/")} class="opacity-55 transition-opacity hover:opacity-100">RFCs</a>
         <a href={withBase("changelog/")} class="opacity-55 transition-opacity hover:opacity-100">Changelog</a>
         <a
@@ -56,11 +56,11 @@ import { withBase } from "../lib/rfcs";
 
     <!-- Staggered Two-Line Space Grotesk Wordmark -->
     <div class="my-auto max-w-[480px] py-8">
-      <h1 class="text-[56px] sm:text-[72px] leading-[0.94] tracking-[-0.045em] font-light">
+      <h1 class="text-[48px] sm:text-[72px] leading-[0.94] tracking-[-0.045em] font-light">
         <span class="block"><span class="fn-hl font-medium">Art</span><span>ificial</span></span>
-        <span class="mt-1 block pl-14 sm:pl-20"><span class="fn-hl font-medium">Spec</span><span>trum</span></span>
+        <span class="mt-1 block pl-10 sm:pl-20"><span class="fn-hl font-medium">Spec</span><span>trum</span></span>
       </h1>
-      <p class="mt-4 pl-14 sm:pl-20 max-w-[360px] text-[13px] font-light leading-relaxed opacity-60">
+      <p class="mt-4 pl-10 sm:pl-20 max-w-[360px] text-[13px] font-light leading-relaxed opacity-60">
         Agent-native RFCs &amp; zero-conflict changelogs radiating cleanly from one invariant horizon.
       </p>
     </div>
@@ -121,6 +121,7 @@ import { withBase } from "../lib/rfcs";
   const hero = document.getElementById("artspec-hero")!;
   const canvas = document.getElementById("cosmic-canvas") as HTMLCanvasElement;
   const ctx = canvas.getContext("2d", { alpha: true })!;
+  const marksSvg = document.getElementById("marks-svg")!;
   const gMarks = document.getElementById("layer-marks")!;
   const btnTheme = document.getElementById("btn-theme")!;
 
@@ -472,8 +473,22 @@ import { withBase } from "../lib/rfcs";
     offscreen.height = ch;
 
     scaleToStage = Math.max(cw / VW, ch / VH);
-    offX = (cw - VW * scaleToStage) * 0.5;
+    const aspect = rect.width / Math.max(1, rect.height);
+    const centeredOffX = (cw - VW * scaleToStage) * 0.5;
+    // On narrow / portrait screens (e.g. iPhone SE), pan horizontally so the White Hole stays in frame
+    const narrowFactor = Math.max(0, Math.min(1, (1.45 - aspect) / 0.75));
+    const whTargetOffX = cw * 0.64 - CX * scaleToStage;
+    const rawOffX = centeredOffX + (whTargetOffX - centeredOffX) * narrowFactor;
+    offX = Math.min(0, Math.max(cw - VW * scaleToStage, rawOffX));
     offY = (ch - VH * scaleToStage) * 0.5;
+
+    // Keep SVG milestone overlay pixel-locked to the exact same canvas transform
+    const vbX = -offX / scaleToStage;
+    const vbY = -offY / scaleToStage;
+    const vbW = cw / scaleToStage;
+    const vbH = ch / scaleToStage;
+    marksSvg.setAttribute("viewBox", `${vbX.toFixed(2)} ${vbY.toFixed(2)} ${vbW.toFixed(2)} ${vbH.toFixed(2)}`);
+    marksSvg.style.opacity = rect.width < 520 ? "0" : "1";
 
     offCtx.setTransform(1, 0, 0, 1, 0, 0);
     offCtx.clearRect(0, 0, cw, ch);
@@ -638,6 +653,9 @@ import { withBase } from "../lib/rfcs";
   });
 
   window.addEventListener("resize", bakeStaticLayer);
+  if ("ResizeObserver" in window) {
+    new ResizeObserver(() => bakeStaticLayer()).observe(hero);
+  }
   buildMarksSVG();
   applySlideDOM(0);
   bakeStaticLayer();
