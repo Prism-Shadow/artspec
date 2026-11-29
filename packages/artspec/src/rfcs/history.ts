@@ -34,19 +34,21 @@ export function extractRfcVersionSnapshots(
   try {
     const logOut = execFileSync(
       "git",
-      ["log", "--follow", "--format=%H%x09%cs%x09%f", "--name-only", "--", relPosix],
+      ["log", "--follow", "--format=COMMIT:%H%x09%cs", "--name-only", "--", relPosix],
       { cwd: repoRoot, encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], maxBuffer: 16 * 1024 * 1024 },
     );
 
     const commits: { hash: string; date: string; path: string }[] = [];
-    const blocks = logOut.trim().split(/\n\n+/);
-    for (const block of blocks) {
-      const lines = block.trim().split("\n").map((l) => l.trim()).filter(Boolean);
-      if (lines.length < 2) continue;
-      const [hash, date] = lines[0]!.split("\t");
-      const pathAtCommit = lines[lines.length - 1]!;
-      if (hash && date && pathAtCommit) {
-        commits.push({ hash, date, path: pathAtCommit });
+    let cur: { hash: string; date: string } | null = null;
+    for (const rawLine of logOut.split(/\r?\n/)) {
+      const line = rawLine.trim();
+      if (!line) continue;
+      if (line.startsWith("COMMIT:")) {
+        const [hash, date] = line.slice("COMMIT:".length).split("\t");
+        cur = hash && date ? { hash, date } : null;
+      } else if (cur) {
+        commits.push({ hash: cur.hash, date: cur.date, path: line });
+        cur = null;
       }
     }
 

@@ -273,6 +273,7 @@ test("computeLineDiff computes added/removed counts and intra-line word spans", 
 
 test("extractRfcVersionSnapshots walks real git history for RFC-0001", () => {
   const snaps = extractRfcVersionSnapshots(process.cwd() + "/../..", "rfcs/RFC-0001-artspec-contract.md");
-  assert.ok(snaps.length >= 1);
-  assert.ok(snaps.some((s) => s.version === "v1.1.0"));
+  assert.ok(snaps.length >= 2, `expected >=2 snapshots, got ${snaps.map((s) => s.version).join(",")}`);
+  assert.equal(snaps[0]?.version, "v1.1.0");
+  assert.ok(snaps.some((s) => s.version === "v1.0.0"));
 });
