@@ -310,8 +310,12 @@ export function checkRfcs(
     }
 
     // Forbidden source code permalinks / repo-escaping relative links
+    // When comparing against git base for an existing RFC, only reject newly introduced links
+    // so untouched historical RFCs do not block adoption while all new/revised RFCs stay strict.
     if (rfcs.forbidCodeLinks) {
+      const legacyLinks = base?.has(name) ? new Set(findForbiddenCodeLinks(base.get(name)!)) : null;
       for (const link of findForbiddenCodeLinks(text)) {
+        if (legacyLinks?.has(link)) continue;
         errors.push(
           `${name}: link "${link}" points to source code (implementation detail); RFCs may only link to other RFCs or permanent external specifications`,
         );
