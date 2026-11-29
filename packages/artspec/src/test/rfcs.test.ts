@@ -6,6 +6,8 @@ import {
   compareSemver,
   computeRfcMeta,
   countRfcTreeEntries,
+  extractRfcChanges,
+  extractRfcHeaderFields,
   isSemver,
   rfcLabelsFor,
   versionsOf,
@@ -196,4 +198,60 @@ test("SemVer helpers and comment stripping", () => {
     versionsOf("## Changes\n\n<!--\n### v9.9.9\n-->\n\n### v1.0.0\n- Init", "Changes"),
     ["v1.0.0"],
   );
+});
+
+test("extractRfcHeaderFields, latestPr, and extractRfcChanges link versions to PRs", () => {
+  const md = [
+    "# RFC-0001 Contract",
+    "",
+    "[中文版](RFC-0001-contract.zh.md)",
+    "",
+    "- Feature Name: `artspec-contract`",
+    "- Start Date: 2026-11-29",
+    "",
+    "## Summary",
+    "",
+    "Body.",
+    "",
+    "## Changes",
+    "",
+    "### v1.1.0",
+    "- Add Smartlog UI contract.",
+    "",
+    "### v1.0.0",
+    "- Initial version.",
+  ].join("\n");
+
+  const records = [
+    {
+      number: 1,
+      title: "docs(rfc): v1.1.0",
+      url: "https://github.com/org/repo/pull/1",
+      status: "merged" as const,
+      baseRefName: "main",
+      headRefOid: "abc",
+      createdAt: "2026-11-29T10:00:00Z",
+      mergedAt: "2026-11-29T12:00:00Z",
+      closedAt: "2026-11-29T12:00:00Z",
+      rfcs: [{ id: "RFC-0001-contract", number: "RFC-0001", title: "RFC-0001 Contract", version: "v1.1.0" }],
+    },
+  ];
+
+  assert.deepEqual(extractRfcHeaderFields(md), [
+    { label: "Feature Name", value: "artspec-contract", code: true },
+    { label: "Start Date", value: "2026-11-29" },
+  ]);
+
+  const meta = computeRfcMeta("RFC-0001-contract", "RFC-0001", md, records);
+  assert.equal(meta.latestPr?.number, 1);
+  assert.equal(meta.fields?.length, 2);
+
+  const changes = extractRfcChanges(md, "RFC-0001-contract", "RFC-0001", records);
+  assert.equal(changes?.heading, "Changes");
+  assert.equal(changes?.releases.length, 2);
+  assert.equal(changes?.releases[0]?.version, "v1.1.0");
+  assert.equal(changes?.releases[0]?.prs[0]?.number, 1);
+  assert.equal(changes?.releases[0]?.date, "2026-11-29");
+  assert.equal(changes?.releases[1]?.version, "v1.0.0");
+  assert.equal(changes?.releases[1]?.prs.length, 0);
 });

@@ -72,12 +72,28 @@ export function extractTocHeadings(raw: string): TocHeading[] {
   return out;
 }
 
+export interface RenderRfcMarkdownOptions {
+  /** Strip leading `- Key: Value` header bullets before the first `##` heading (rendered inside `<RfcMeta>`). */
+  stripHeaderFields?: boolean;
+  /** Strip `## Changes` / `## 变更记录` section (rendered separately via `<RfcChanges>`). */
+  stripChangesSection?: boolean;
+}
+
 /**
  * Render an RFC Markdown document to HTML, stripping HTML comments, the leading H1
  * (rendered separately in the page header), and top-level sibling language switcher link.
  */
-export function renderRfcMarkdown(raw: string): string {
-  const cleaned = raw.replace(/\r\n/g, "\n").replace(/<!--[\s\S]*?-->/g, "");
+export function renderRfcMarkdown(raw: string, options: RenderRfcMarkdownOptions = {}): string {
+  let cleaned = raw.replace(/\r\n/g, "\n").replace(/<!--[\s\S]*?-->/g, "");
+  if (options.stripChangesSection) {
+    const m = /^##\s+(?:Changes|变更记录)\s*$/m.exec(cleaned);
+    if (m) {
+      const before = cleaned.slice(0, m.index).trimEnd();
+      const after = cleaned.slice(m.index + m[0].length);
+      const next = after.search(/\n##\s+/);
+      cleaned = next >= 0 ? `${before}\n\n${after.slice(next + 1)}` : before;
+    }
+  }
   const lines = cleaned.split("\n");
   const out: string[] = [];
   let i = 0;
@@ -88,6 +104,15 @@ export function renderRfcMarkdown(raw: string): string {
   while (i < lines.length && lines[i]!.trim() === "") i++;
   if (i < lines.length && /^\[(?:中文版|English)\]\(RFC-[^)]+\.md\)\s*$/.test(lines[i]!.trim())) {
     i++;
+  }
+  if (options.stripHeaderFields) {
+    while (i < lines.length && lines[i]!.trim() === "") i++;
+    while (i < lines.length) {
+      const t = lines[i]!.trim();
+      if (t === "" || /^##\s+/.test(t)) break;
+      if (!/^[-*]\s+([^:：]+)[:：]\s*(.+)$/.test(t)) break;
+      i++;
+    }
   }
 
   while (i < lines.length) {

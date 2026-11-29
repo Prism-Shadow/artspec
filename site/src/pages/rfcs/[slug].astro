@@ -1,6 +1,7 @@
 ---
 import SiteLayout from "../../layouts/SiteLayout.astro";
 import RfcShell from "@artspec/ui-astro/RfcShell.astro";
+import RfcChanges from "@artspec/ui-astro/RfcChanges.astro";
 import {
   buildRfcSidebar,
   loadSiteRfcs,
@@ -26,7 +27,11 @@ const { doc } = Astro.props;
 const allDocs = loadSiteRfcs();
 const sidebarItems = buildRfcSidebar(allDocs, "en", doc.id);
 const pager = pagerForRfc(sidebarItems, doc.id);
-const html = renderRfcMarkdown(doc.rawEn);
+const changes = doc.changesEn;
+const html = renderRfcMarkdown(doc.rawEn, {
+  stripHeaderFields: true,
+  stripChangesSection: Boolean(changes && changes.releases.length > 0),
+});
 const tocHeadings = extractTocHeadings(doc.rawEn);
 ---
 
@@ -47,5 +52,8 @@ const tocHeadings = extractTocHeadings(doc.rawEn);
     next={pager.next}
   >
     <div class="artspec-prose mt-6" set:html={html} />
+    {changes && changes.releases.length > 0 && (
+      <RfcChanges heading={changes.heading} releases={changes.releases} />
+    )}
   </RfcShell>
 </SiteLayout>

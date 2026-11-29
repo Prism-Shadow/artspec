@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     "./RfcMeta.astro": "./src/RfcMeta.astro",
+    "./RfcChanges.astro": "./src/RfcChanges.astro",
     "./RfcIndex.astro": "./src/RfcIndex.astro",
     "./RfcShell.astro": "./src/RfcShell.astro",
     "./ChangelogTimeline.astro": "./src/ChangelogTimeline.astro"

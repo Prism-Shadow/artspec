@@ -1,6 +1,7 @@
 ---
 import SiteLayout from "../../../layouts/SiteLayout.astro";
 import RfcShell from "@artspec/ui-astro/RfcShell.astro";
+import RfcChanges from "@artspec/ui-astro/RfcChanges.astro";
 import {
   buildRfcSidebar,
   loadSiteRfcs,
@@ -30,7 +31,11 @@ const sidebarItems = buildRfcSidebar(allDocs, "zh", doc.id);
 const pager = pagerForRfc(sidebarItems, doc.id);
 const raw = doc.rawZh ?? doc.rawEn;
 const title = doc.titleZh ?? doc.titleEn;
-const html = renderRfcMarkdown(raw);
+const changes = doc.changesZh ?? doc.changesEn;
+const html = renderRfcMarkdown(raw, {
+  stripHeaderFields: true,
+  stripChangesSection: Boolean(changes && changes.releases.length > 0),
+});
 const tocHeadings = extractTocHeadings(raw);
 ---
 
@@ -42,7 +47,7 @@ const tocHeadings = extractTocHeadings(raw);
     markdownHref={withBase(`zh/rfcs/${doc.slug}.md`)}
     altLangHref={withBase(`rfcs/${doc.slug}/`)}
     altLangLabel="English"
-    meta={doc.meta}
+    meta={doc.metaZh ?? doc.meta}
     sidebarTitle="RFCs"
     sidebarItems={sidebarItems}
     mobileLabel={`${shortRfcNumber(doc.number)} ${title}`}
@@ -58,9 +63,12 @@ const tocHeadings = extractTocHeadings(raw);
       next: "下一篇",
       editOnGithub: "在 GitHub 上编辑此页",
       viewMarkdown: "查看 Markdown 原文",
-      meta: { version: "版本", updated: "更新日期", prs: "关联 PR", noPrs: "—" },
+      meta: { version: "版本", updated: "更新日期", latestPr: "最新 PR", noPrs: "—" },
     }}
   >
     <div class="artspec-prose mt-6" set:html={html} />
+    {changes && changes.releases.length > 0 && (
+      <RfcChanges heading={changes.heading} releases={changes.releases} />
+    )}
   </RfcShell>
 </SiteLayout>

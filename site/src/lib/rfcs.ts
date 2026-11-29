@@ -2,8 +2,10 @@ import {
   buildRfcTree,
   computeRfcMeta,
   extractH1Title,
+  extractRfcChanges,
   readLocalRfcFiles,
   relatedRfcPrs,
+  type RfcChangeRelease,
   type RfcEditionPr,
   type RfcIndexRow,
   type RfcMeta,
@@ -25,6 +27,9 @@ export interface SiteRfcDoc {
   rawEn: string;
   rawZh?: string;
   meta: RfcMeta;
+  metaZh?: RfcMeta;
+  changesEn: { heading: string; releases: RfcChangeRelease[] } | null;
+  changesZh: { heading: string; releases: RfcChangeRelease[] } | null;
   githubUrlEn: string;
   githubUrlZh?: string;
 }
@@ -50,6 +55,9 @@ export function loadSiteRfcs(): SiteRfcDoc[] {
     const fullEn = extractH1Title(rawEn) ?? id;
     const fullZh = rawZh ? (extractH1Title(rawZh) ?? fullEn) : undefined;
     const meta = computeRfcMeta(id, number, rawEn, prRecords);
+    const metaZh = rawZh ? computeRfcMeta(id, number, rawZh, prRecords) : undefined;
+    const changesEn = extractRfcChanges(rawEn, id, number, prRecords);
+    const changesZh = rawZh ? extractRfcChanges(rawZh, id, number, prRecords) : null;
 
     docs.push({
       id,
@@ -62,6 +70,9 @@ export function loadSiteRfcs(): SiteRfcDoc[] {
       rawEn,
       ...(rawZh ? { rawZh } : {}),
       meta,
+      ...(metaZh ? { metaZh } : {}),
+      changesEn,
+      changesZh,
       githubUrlEn: `https://github.com/Prism-Shadow/artspec/blob/main/rfcs/${name}`,
       ...(rawZh ? { githubUrlZh: `https://github.com/Prism-Shadow/artspec/blob/main/rfcs/${zhName}` } : {}),
     });

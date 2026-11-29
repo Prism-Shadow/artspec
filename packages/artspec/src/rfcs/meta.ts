@@ -29,11 +29,27 @@ export interface RfcRelatedPr {
   url: string;
   status: RfcStatus;
   date?: string;
+  version?: string;
+}
+
+export interface RfcHeaderField {
+  label: string;
+  value: string;
+  code?: boolean;
+}
+
+export interface RfcChangeRelease {
+  version: string;
+  items: string[];
+  prs: RfcRelatedPr[];
+  date?: string;
 }
 
 export interface RfcMeta {
   version?: string;
   updatedAt?: string;
+  latestPr?: RfcRelatedPr;
+  fields?: RfcHeaderField[];
   prs: RfcRelatedPr[];
 }
 
@@ -98,6 +114,36 @@ function relatedPrDate(pr: RfcPrRecord, defaultBranch = "main"): string | undefi
   return at ? at.slice(0, 10) : undefined;
 }
 
+/** Extract leading `- Key: value` header bullets (e.g. `Feature Name`, `Start Date`) before the first `##` heading. */
+export function extractRfcHeaderFields(raw: string): RfcHeaderField[] {
+  const cleaned = raw.replace(/\r\n/g, "\n").replace(/<!--[\s\S]*?-->/g, "");
+  const lines = cleaned.split("\n");
+  let i = 0;
+  while (i < lines.length && lines[i]!.trim() === "") i++;
+  if (i < lines.length && /^#\s+/.test(lines[i]!)) i++;
+  while (i < lines.length && lines[i]!.trim() === "") i++;
+  if (i < lines.length && /^\[[^\]]+\]\([^)]*\.md\)\s*$/.test(lines[i]!.trim())) i++;
+  while (i < lines.length && lines[i]!.trim() === "") i++;
+
+  const fields: RfcHeaderField[] = [];
+  while (i < lines.length) {
+    const trimmed = lines[i]!.trim();
+    if (trimmed === "" || /^##\s+/.test(trimmed)) break;
+    const m = /^[-*]\s+([^:：]+)[:：]\s*(.+)$/.exec(trimmed);
+    if (!m) break;
+    const label = m[1]!.trim();
+    const rawVal = m[2]!.trim();
+    const codeMatch = /^`([^`]+)`$/.exec(rawVal);
+    fields.push({
+      label,
+      value: codeMatch ? codeMatch[1]! : rawVal,
+      ...(codeMatch ? { code: true } : {}),
+    });
+    i++;
+  }
+  return fields;
+}
+
 /** Pull requests labeled as RFCs that edit a given RFC document, oldest first. */
 export function relatedRfcPrs(
   rfcId: string,
@@ -107,8 +153,8 @@ export function relatedRfcPrs(
 ): RfcRelatedPr[] {
   return records
     .flatMap((pr): RfcRelatedPr[] => {
-      const edits = (pr.rfcs ?? []).some((ref) => ref.id === rfcId || ref.number === rfcNumber);
-      if (!edits) return [];
+      const ref = (pr.rfcs ?? []).find((item) => item.id === rfcId || item.number === rfcNumber);
+      if (!ref) return [];
       const date = relatedPrDate(pr, defaultBranch);
       return [
         {
@@ -117,13 +163,79 @@ export function relatedRfcPrs(
           url: pr.url,
           status: pr.status,
           ...(date ? { date } : {}),
+          ...(ref.version ? { version: ref.version } : {}),
         },
       ];
     })
     .sort((a, b) => a.number - b.number);
 }
 
-/** Compute an RFC page header's current version, last open/merge date, and related PRs. */
+/** Parse `## Changes` / `## 变更记录` into structured releases linked with matching PRs. */
+export function extractRfcChanges(
+  rawMarkdown: string,
+  rfcId: string,
+  rfcNumber: string,
+  records: readonly RfcPrRecord[],
+  options?: { changesHeadings?: readonly string[]; defaultBranch?: string },
+): { heading: string; releases: RfcChangeRelease[] } | null {
+  const changesHeadings = options?.changesHeadings ?? ["Changes", "变更记录"];
+  const text = rawMarkdown.replace(/\r\n/g, "\n").replace(/<!--[\s\S]*?-->/g, "");
+  const escaped = changesHeadings.map((h) => h.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const re = new RegExp(`^##\\s+(${escaped.join("|")})\\s*$`, "m");
+  const match = re.exec(text);
+  if (!match) return null;
+
+  const heading = match[1]!;
+  const after = text.slice(match.index + match[0].length);
+  const next = after.search(/\n##\s+/);
+  const block = next >= 0 ? after.slice(0, next) : after;
+
+  const allPrs = relatedRfcPrs(rfcId, rfcNumber, records, options?.defaultBranch);
+  const releases: RfcChangeRelease[] = [];
+  let current: { version: string; items: string[] } | null = null;
+
+  for (const line of block.split("\n")) {
+    const trimmed = line.trim();
+    const vm = /^###\s+(\S+)\s*$/.exec(trimmed);
+    if (vm) {
+      if (current) releases.push(finalizeRelease(current, allPrs));
+      current = { version: vm[1]!, items: [] };
+      continue;
+    }
+    if (!current || trimmed === "") continue;
+    const bm = /^[-*]\s+(.+)$/.exec(trimmed);
+    if (bm) {
+      current.items.push(bm[1]!.trim());
+    } else if (current.items.length > 0) {
+      current.items[current.items.length - 1] += ` ${trimmed}`;
+    } else {
+      current.items.push(trimmed);
+    }
+  }
+  if (current) releases.push(finalizeRelease(current, allPrs));
+
+  return { heading, releases };
+}
+
+function finalizeRelease(
+  raw: { version: string; items: string[] },
+  allPrs: readonly RfcRelatedPr[],
+): RfcChangeRelease {
+  const prs = allPrs.filter((pr) => pr.version === raw.version);
+  const date = prs
+    .filter((pr) => pr.status !== "closed" && typeof pr.date === "string")
+    .map((pr) => pr.date!)
+    .sort()
+    .at(-1);
+  return {
+    version: raw.version,
+    items: raw.items,
+    prs,
+    ...(date ? { date } : {}),
+  };
+}
+
+/** Compute an RFC page header's current version, last open/merge date, leading fields, latest PR, and related PRs. */
 export function computeRfcMeta(
   rfcId: string,
   rfcNumber: string,
@@ -132,15 +244,20 @@ export function computeRfcMeta(
   options?: { changesHeadings?: readonly string[]; defaultBranch?: string },
 ): RfcMeta {
   const version = rfcDocVersion(rawMarkdown, options?.changesHeadings);
+  const fields = extractRfcHeaderFields(rawMarkdown);
   const prs = relatedRfcPrs(rfcId, rfcNumber, records, options?.defaultBranch);
-  const dates = prs
-    .filter((pr) => pr.status !== "closed" && typeof pr.date === "string")
+  const activePrs = prs.filter((pr) => pr.status !== "closed");
+  const latestPr = activePrs.at(-1) ?? prs.at(-1);
+  const dates = activePrs
+    .filter((pr) => typeof pr.date === "string")
     .map((pr) => pr.date!)
     .sort();
   const updatedAt = dates.at(-1);
   return {
     ...(version ? { version } : {}),
     ...(updatedAt ? { updatedAt } : {}),
+    ...(latestPr ? { latestPr } : {}),
+    ...(fields.length > 0 ? { fields } : {}),
     prs,
   };
 }
