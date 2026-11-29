@@ -245,3 +245,83 @@ body {
 .artspec-bilingual .bilingual-zh-block {
   color: color-mix(in srgb, var(--fg) 62%, transparent);
 }
+
+/* Rich Prose Diff styles */
+.artspec-rich-diff .diff-rich-block-add {
+  margin: 0.65rem 0;
+  padding: 0.45rem 0.85rem;
+  border-left: 2.5px solid #10b981;
+  background: color-mix(in srgb, #10b981 10%, transparent);
+  border-radius: 0 0.4rem 0.4rem 0;
+}
+
+.artspec-rich-diff .diff-rich-block-add > :first-child {
+  margin-top: 0;
+}
+
+.artspec-rich-diff .diff-rich-block-add > :last-child {
+  margin-bottom: 0;
+}
+
+.artspec-rich-diff .diff-rich-block-del {
+  margin: 0.65rem 0;
+  padding: 0.45rem 0.85rem;
+  border-left: 2.5px solid #f43f5e;
+  background: color-mix(in srgb, #f43f5e 10%, transparent);
+  border-radius: 0 0.4rem 0.4rem 0;
+  text-decoration: line-through;
+  opacity: 0.78;
+}
+
+.artspec-rich-diff .diff-rich-block-del > :first-child {
+  margin-top: 0;
+}
+
+.artspec-rich-diff .diff-rich-block-del > :last-child {
+  margin-bottom: 0;
+}
+
+.artspec-rich-diff .diff-rich-block-mod {
+  padding-left: 0.75rem;
+  border-left: 2px solid color-mix(in srgb, var(--tn-fn) 55%, transparent);
+}
+
+.artspec-rich-diff .diff-rich-li-add {
+  padding: 0.25rem 0.6rem;
+  margin-left: -0.4rem;
+  border-left: 2.5px solid #10b981;
+  background: color-mix(in srgb, #10b981 11%, transparent);
+  border-radius: 0 0.35rem 0.35rem 0;
+}
+
+.artspec-rich-diff .diff-rich-li-del {
+  padding: 0.25rem 0.6rem;
+  margin-left: -0.4rem;
+  border-left: 2.5px solid #f43f5e;
+  background: color-mix(in srgb, #f43f5e 11%, transparent);
+  border-radius: 0 0.35rem 0.35rem 0;
+  text-decoration: line-through;
+  opacity: 0.76;
+}
+
+.artspec-rich-diff .diff-rich-li-mod {
+  padding: 0.2rem 0.5rem;
+  margin-left: -0.35rem;
+  border-left: 2px solid color-mix(in srgb, var(--tn-fn) 50%, transparent);
+}
+
+.artspec-rich-diff .diff-rich-ins-inline {
+  text-decoration: none;
+  background: color-mix(in srgb, #10b981 24%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, #10b981 65%, transparent);
+  border-radius: 0.2rem;
+  padding: 0.04rem 0.15rem;
+}
+
+.artspec-rich-diff .diff-rich-del-inline {
+  background: color-mix(in srgb, #f43f5e 22%, transparent);
+  text-decoration: line-through;
+  border-radius: 0.2rem;
+  padding: 0.04rem 0.15rem;
+  opacity: 0.8;
+}

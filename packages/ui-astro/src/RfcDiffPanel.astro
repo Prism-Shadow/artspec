@@ -45,14 +45,30 @@ const payload = JSON.stringify({ sources, defaultLang });
       }
     </div>
 
-    <div class="flex items-center gap-2 font-mono text-[11px]">
+    <div class="flex flex-wrap items-center gap-2 font-mono text-[11px]">
       <span data-diff-stats class="tabular-nums opacity-75"></span>
+      <div class="inline-flex rounded border border-current/15 p-0.5">
+        <button
+          type="button"
+          data-diff-view="rich"
+          class="cursor-pointer rounded-xs bg-current/12 px-2 py-0.5 opacity-100"
+        >
+          Rich
+        </button>
+        <button
+          type="button"
+          data-diff-view="raw"
+          class="cursor-pointer rounded-xs px-2 py-0.5 opacity-55 hover:opacity-90"
+        >
+          Raw
+        </button>
+      </div>
       <button
         type="button"
         data-diff-context-toggle
         class="cursor-pointer rounded border border-current/15 px-2 py-0.5 opacity-75 transition-opacity hover:opacity-100"
       >
-        Changes only
+        Show full doc
       </button>
       <button
         type="button"
@@ -124,10 +140,7 @@ const payload = JSON.stringify({ sources, defaultLang });
     </a>
   </div>
 
-  <div
-    data-diff-output
-    class="overflow-x-auto rounded-lg border border-current/10 font-mono text-[12px] leading-6"
-  ></div>
+  <div data-diff-output></div>
 
   <script type="application/json" data-artspec-diff-data set:html={payload} />
 </section>
@@ -142,16 +155,162 @@ const payload = JSON.stringify({ sources, defaultLang });
     rawEn?: string;
     rawZh?: string;
   }
+
   interface InlineSpan {
     type: "equal" | "add" | "del";
     text: string;
   }
+
   interface DiffLine {
     type: "equal" | "add" | "del";
     oldLine?: number;
     newLine?: number;
     text: string;
     spans?: InlineSpan[];
+  }
+
+  type MdBlock =
+    | { kind: "heading"; level: number; text: string; key: string }
+    | { kind: "paragraph"; text: string; key: string }
+    | { kind: "blockquote"; text: string; key: string }
+    | { kind: "list"; ordered: boolean; items: string[]; key: string }
+    | { kind: "code"; text: string; key: string }
+    | { kind: "table"; headers: string[]; rows: string[][]; key: string };
+
+  function esc(s: string): string {
+    return s
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  function renderInlineMd(raw: string): string {
+    const tokens: string[] = [];
+    const hold = (html: string) => {
+      const id = tokens.length;
+      tokens.push(html);
+      return `\u0000${id}\u0000`;
+    };
+    let s = raw.replace(/`([^`]+)`/g, (_, code: string) => hold(`<code>${esc(code)}</code>`));
+    s = esc(s);
+    s = s.replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label: string, url: string) => {
+      const ext = /^https?:\/\//.test(url);
+      const attrs = ext ? ' target="_blank" rel="noopener noreferrer"' : "";
+      return hold(`<a href="${esc(url)}"${attrs}>${label}</a>`);
+    });
+    s = s.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
+    s = s.replace(/(^|[^*])\*([^*]+)\*(?!\*)/g, "$1<em>$2</em>");
+    return s.replace(/\u0000(\d+)\u0000/g, (_, idx: string) => tokens[Number(idx)] ?? "");
+  }
+
+  function parseMdBlocks(raw: string): MdBlock[] {
+    const cleaned = raw.replace(/\r\n/g, "\n").replace(/<!--[\s\S]*?-->/g, "");
+    const lines = cleaned.split("\n");
+    const out: MdBlock[] = [];
+    let i = 0;
+
+    // Skip leading blank lines, H1, sibling lang link, and leading header bullets
+    while (i < lines.length && lines[i]!.trim() === "") i++;
+    if (i < lines.length && /^#\s+/.test(lines[i]!)) i++;
+    while (i < lines.length && lines[i]!.trim() === "") i++;
+    if (i < lines.length && /^\[(?:中文版|English)\]\(RFC-[^)]+\.md\)\s*$/.test(lines[i]!.trim())) i++;
+    while (i < lines.length && lines[i]!.trim() === "") i++;
+    while (i < lines.length) {
+      const t = lines[i]!.trim();
+      if (t === "" || /^##\s+/.test(t)) break;
+      if (!/^[-*]\s+([^:：]+)[:：]\s*(.+)$/.test(t)) break;
+      i++;
+    }
+
+    while (i < lines.length) {
+      const line = lines[i]!;
+      const trimmed = line.trim();
+      if (trimmed === "") {
+        i++;
+        continue;
+      }
+
+      if (/^```/.test(trimmed)) {
+        const codeLines: string[] = [];
+        i++;
+        while (i < lines.length && !/^```/.test(lines[i]!.trim())) {
+          codeLines.push(lines[i]!);
+          i++;
+        }
+        if (i < lines.length) i++;
+        const text = codeLines.join("\n");
+        out.push({ kind: "code", text, key: `code:${text}` });
+        continue;
+      }
+
+      const hm = /^(#{2,4})\s+(.+)$/.exec(trimmed);
+      if (hm) {
+        const level = hm[1]!.length;
+        const text = hm[2]!.trim();
+        out.push({ kind: "heading", level, text, key: `h${level}:${text}` });
+        i++;
+        continue;
+      }
+
+      if (/^>\s?/.test(trimmed)) {
+        const q: string[] = [];
+        while (i < lines.length && /^>\s?/.test(lines[i]!.trim())) {
+          q.push(lines[i]!.trim().replace(/^>\s?/, ""));
+          i++;
+        }
+        const text = q.join(" ");
+        out.push({ kind: "blockquote", text, key: `quote:${text}` });
+        continue;
+      }
+
+      if (trimmed.includes("|") && i + 1 < lines.length && /^\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1]!.trim())) {
+        const splitRow = (r: string) =>
+          r.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map((c) => c.trim());
+        const headers = splitRow(line);
+        i += 2;
+        const rows: string[][] = [];
+        while (i < lines.length && lines[i]!.trim().includes("|") && lines[i]!.trim() !== "") {
+          rows.push(splitRow(lines[i]!));
+          i++;
+        }
+        out.push({ kind: "table", headers, rows, key: `table:${headers.join("|")}:${rows.map((r) => r.join("|")).join(";")}` });
+        continue;
+      }
+
+      if (/^[-*]\s+/.test(trimmed)) {
+        const items: string[] = [];
+        while (i < lines.length && /^[-*]\s+/.test(lines[i]!.trim())) {
+          items.push(lines[i]!.trim().replace(/^[-*]\s+/, ""));
+          i++;
+        }
+        out.push({ kind: "list", ordered: false, items, key: `ul:${items.join("\n")}` });
+        continue;
+      }
+
+      if (/^\d+\.\s+/.test(trimmed)) {
+        const items: string[] = [];
+        while (i < lines.length && /^\d+\.\s+/.test(lines[i]!.trim())) {
+          items.push(lines[i]!.trim().replace(/^\d+\.\s+/, ""));
+          i++;
+        }
+        out.push({ kind: "list", ordered: true, items, key: `ol:${items.join("\n")}` });
+        continue;
+      }
+
+      const p: string[] = [];
+      while (
+        i < lines.length &&
+        lines[i]!.trim() !== "" &&
+        !/^(#{2,4}\s+|```|>\s?|[-*]\s+|\d+\.\s+)/.test(lines[i]!.trim())
+      ) {
+        p.push(lines[i]!.trim());
+        i++;
+      }
+      const text = p.join(" ");
+      out.push({ kind: "paragraph", text, key: `p:${text}` });
+    }
+    return out;
   }
 
   function lcs(a: string[], b: string[]): Uint32Array {
@@ -171,45 +330,332 @@ const payload = JSON.stringify({ sources, defaultLang });
     return dp;
   }
 
-  function inlineSpans(oldStr: string, newStr: string) {
-    const re = /[\u4e00-\u9fff\u3040-\u30ff]|[A-Za-z0-9_]+|\s+|[^\sA-Za-z0-9_\u4e00-\u9fff\u3040-\u30ff]/g;
-    const a = oldStr.match(re) ?? [];
-    const b = newStr.match(re) ?? [];
+  function tokenizeRich(str: string): string[] {
+    // Keep inline code spans (`...`), markdown links, bold segments, CJK chars, words, and whitespace atomic
+    const re =
+      /`[^`]+`|\[[^\]]+\]\([^)]+\)|[\u4e00-\u9fff\u3040-\u30ff]|[A-Za-z0-9_]+|\s+|[^\sA-Za-z0-9_\u4e00-\u9fff\u3040-\u30ff]/g;
+    return str.match(re) ?? [];
+  }
+
+  function renderRichInlineDiff(oldStr: string, newStr: string): string {
+    const a = tokenizeRich(oldStr);
+    const b = tokenizeRich(newStr);
     if (a.length * b.length > 50000) {
-      return {
-        oldSpans: [{ type: "del" as const, text: oldStr }],
-        newSpans: [{ type: "add" as const, text: newStr }],
-      };
+      return `<del class="diff-rich-del-inline">${renderInlineMd(oldStr)}</del> <ins class="diff-rich-ins-inline">${renderInlineMd(newStr)}</ins>`;
     }
     const dp = lcs(a, b);
     const cols = b.length + 1;
-    const oldSpans: InlineSpan[] = [];
-    const newSpans: InlineSpan[] = [];
-    const push = (list: InlineSpan[], type: InlineSpan["type"], text: string) => {
-      const last = list[list.length - 1];
+    const spans: InlineSpan[] = [];
+    const push = (type: InlineSpan["type"], text: string) => {
+      const last = spans[spans.length - 1];
       if (last && last.type === type) last.text += text;
-      else list.push({ type, text });
+      else spans.push({ type, text });
     };
     let i = 0,
       j = 0;
     while (i < a.length && j < b.length) {
       if (a[i] === b[j]) {
-        push(oldSpans, "equal", a[i]!);
-        push(newSpans, "equal", b[j]!);
+        push("equal", a[i]!);
         i++;
         j++;
       } else if (dp[(i + 1) * cols + j]! >= dp[i * cols + j + 1]!) {
-        push(oldSpans, "del", a[i++]!);
+        push("del", a[i++]!);
       } else {
-        push(newSpans, "add", b[j++]!);
+        push("add", b[j++]!);
       }
     }
-    while (i < a.length) push(oldSpans, "del", a[i++]!);
-    while (j < b.length) push(newSpans, "add", b[j++]!);
-    return { oldSpans, newSpans };
+    while (i < a.length) push("del", a[i++]!);
+    while (j < b.length) push("add", b[j++]!);
+
+    return spans
+      .map((sp) => {
+        const html = renderInlineMd(sp.text);
+        if (sp.type === "add") return `<ins class="diff-rich-ins-inline">${html}</ins>`;
+        if (sp.type === "del") return `<del class="diff-rich-del-inline">${html}</del>`;
+        return html;
+      })
+      .join("");
   }
 
-  function diffTexts(oldText: string, newText: string) {
+  function renderSingleBlock(b: MdBlock): string {
+    switch (b.kind) {
+      case "heading":
+        return `<h${b.level}>${renderInlineMd(b.text)}</h${b.level}>`;
+      case "paragraph":
+        return `<p>${renderInlineMd(b.text)}</p>`;
+      case "blockquote":
+        return `<blockquote><p>${renderInlineMd(b.text)}</p></blockquote>`;
+      case "list": {
+        const tag = b.ordered ? "ol" : "ul";
+        return `<${tag}>${b.items.map((it) => `<li>${renderInlineMd(it)}</li>`).join("")}</${tag}>`;
+      }
+      case "code":
+        return `<pre><code>${esc(b.text)}</code></pre>`;
+      case "table": {
+        const th = `<thead><tr>${b.headers.map((h) => `<th>${renderInlineMd(h)}</th>`).join("")}</tr></thead>`;
+        const tb = `<tbody>${b.rows.map((r) => `<tr>${r.map((c) => `<td>${renderInlineMd(c)}</td>`).join("")}</tr>`).join("")}</tbody>`;
+        return `<table>${th}${tb}</table>`;
+      }
+    }
+  }
+
+  function renderListDiff(oldItems: string[], newItems: string[], ordered: boolean): { html: string; changed: boolean } {
+    const dp = lcs(oldItems, newItems);
+    const cols = newItems.length + 1;
+    type Op = { type: "equal" | "add" | "del"; text: string };
+    const ops: Op[] = [];
+    let i = 0,
+      j = 0;
+    while (i < oldItems.length && j < newItems.length) {
+      if (oldItems[i] === newItems[j]) {
+        ops.push({ type: "equal", text: oldItems[i]! });
+        i++;
+        j++;
+      } else if (dp[(i + 1) * cols + j]! >= dp[i * cols + j + 1]!) {
+        ops.push({ type: "del", text: oldItems[i++]! });
+      } else {
+        ops.push({ type: "add", text: newItems[j++]! });
+      }
+    }
+    while (i < oldItems.length) ops.push({ type: "del", text: oldItems[i++]! });
+    while (j < newItems.length) ops.push({ type: "add", text: newItems[j++]! });
+
+    const lis: string[] = [];
+    let changed = false;
+    let idx = 0;
+    while (idx < ops.length) {
+      const op = ops[idx]!;
+      if (op.type === "equal") {
+        lis.push(`<li>${renderInlineMd(op.text)}</li>`);
+        idx++;
+        continue;
+      }
+      changed = true;
+      if (op.type === "del") {
+        const delStart = idx;
+        while (idx < ops.length && ops[idx]!.type === "del") idx++;
+        const addStart = idx;
+        while (idx < ops.length && ops[idx]!.type === "add") idx++;
+        const delSlice = ops.slice(delStart, addStart);
+        const addSlice = ops.slice(addStart, idx);
+        const paired = Math.min(delSlice.length, addSlice.length);
+        for (let k = 0; k < paired; k++) {
+          lis.push(
+            `<li class="diff-rich-li-mod">${renderRichInlineDiff(delSlice[k]!.text, addSlice[k]!.text)}</li>`,
+          );
+        }
+        for (let k = paired; k < delSlice.length; k++) {
+          lis.push(`<li class="diff-rich-li-del">${renderInlineMd(delSlice[k]!.text)}</li>`);
+        }
+        for (let k = paired; k < addSlice.length; k++) {
+          lis.push(`<li class="diff-rich-li-add">${renderInlineMd(addSlice[k]!.text)}</li>`);
+        }
+      } else {
+        lis.push(`<li class="diff-rich-li-add">${renderInlineMd(op.text)}</li>`);
+        idx++;
+      }
+    }
+    const tag = ordered ? "ol" : "ul";
+    return { html: `<${tag}>${lis.join("")}</${tag}>`, changed };
+  }
+
+  function renderRichDiff(oldText: string, newText: string, contextOnly: boolean): string {
+    const a = parseMdBlocks(oldText);
+    const b = parseMdBlocks(newText);
+
+    // Match identical blocks first; for lists we allow pairing adjacent del+add lists of same orderedness
+    const aKeys = a.map((x) => x.key);
+    const bKeys = b.map((x) => x.key);
+    const dp = lcs(aKeys, bKeys);
+    const cols = b.length + 1;
+
+    type BlockOp =
+      | { type: "equal"; block: MdBlock }
+      | { type: "del"; block: MdBlock }
+      | { type: "add"; block: MdBlock };
+
+    const ops: BlockOp[] = [];
+    let i = 0,
+      j = 0;
+    while (i < a.length && j < b.length) {
+      if (aKeys[i] === bKeys[j]) {
+        ops.push({ type: "equal", block: a[i]! });
+        i++;
+        j++;
+      } else if (dp[(i + 1) * cols + j]! >= dp[i * cols + j + 1]!) {
+        ops.push({ type: "del", block: a[i++]! });
+      } else {
+        ops.push({ type: "add", block: b[j++]! });
+      }
+    }
+    while (i < a.length) ops.push({ type: "del", block: a[i++]! });
+    while (j < b.length) ops.push({ type: "add", block: b[j++]! });
+
+    type RenderedBlock = { html: string; changed: boolean; isH2: boolean };
+    const rendered: RenderedBlock[] = [];
+
+    let idx = 0;
+    while (idx < ops.length) {
+      const op = ops[idx]!;
+      if (op.type === "equal") {
+        rendered.push({
+          html: renderSingleBlock(op.block),
+          changed: false,
+          isH2: op.block.kind === "heading" && op.block.level === 2,
+        });
+        idx++;
+        continue;
+      }
+
+      if (op.type === "del") {
+        const delStart = idx;
+        while (idx < ops.length && ops[idx]!.type === "del") idx++;
+        const addStart = idx;
+        while (idx < ops.length && ops[idx]!.type === "add") idx++;
+        const dels = ops.slice(delStart, addStart).map((o) => o.block);
+        const adds = ops.slice(addStart, idx).map((o) => o.block);
+
+        // Pair matching kinds in order (e.g. modified paragraph, heading, blockquote, or list!)
+        const usedAdd = new Set<number>();
+        const delHandled = new Set<number>();
+        const outLocal: { order: number; item: RenderedBlock }[] = [];
+
+        dels.forEach((db, di) => {
+          const ai = adds.findIndex(
+            (ab, k) =>
+              !usedAdd.has(k) &&
+              ab.kind === db.kind &&
+              (db.kind !== "heading" || (ab.kind === "heading" && ab.level === db.level)) &&
+              (db.kind !== "list" || (ab.kind === "list" && ab.ordered === db.ordered)),
+          );
+          if (ai < 0) return;
+          usedAdd.add(ai);
+          delHandled.add(di);
+          const ab = adds[ai]!;
+          if (db.kind === "list" && ab.kind === "list") {
+            const { html } = renderListDiff(db.items, ab.items, db.ordered);
+            outLocal.push({ order: ai, item: { html, changed: true, isH2: false } });
+          } else if (db.kind === "heading" && ab.kind === "heading") {
+            outLocal.push({
+              order: ai,
+              item: {
+                html: `<h${db.level} class="diff-rich-block-mod">${renderRichInlineDiff(db.text, ab.text)}</h${db.level}>`,
+                changed: true,
+                isH2: db.level === 2,
+              },
+            });
+          } else if (db.kind === "paragraph" && ab.kind === "paragraph") {
+            outLocal.push({
+              order: ai,
+              item: {
+                html: `<p class="diff-rich-block-mod">${renderRichInlineDiff(db.text, ab.text)}</p>`,
+                changed: true,
+                isH2: false,
+              },
+            });
+          } else if (db.kind === "blockquote" && ab.kind === "blockquote") {
+            outLocal.push({
+              order: ai,
+              item: {
+                html: `<blockquote class="diff-rich-block-mod"><p>${renderRichInlineDiff(db.text, ab.text)}</p></blockquote>`,
+                changed: true,
+                isH2: false,
+              },
+            });
+          } else {
+            outLocal.push({
+              order: ai,
+              item: {
+                html: `<div class="diff-rich-block-del">${renderSingleBlock(db)}</div><div class="diff-rich-block-add">${renderSingleBlock(ab)}</div>`,
+                changed: true,
+                isH2: false,
+              },
+            });
+          }
+        });
+
+        // Remaining purely deleted blocks
+        dels.forEach((db, di) => {
+          if (delHandled.has(di)) return;
+          rendered.push({
+            html: `<div class="diff-rich-block-del">${renderSingleBlock(db)}</div>`,
+            changed: true,
+            isH2: false,
+          });
+        });
+
+        // Interleave paired + purely added blocks in target order
+        for (let ai = 0; ai < adds.length; ai++) {
+          const paired = outLocal.find((x) => x.order === ai);
+          if (paired) {
+            rendered.push(paired.item);
+          } else {
+            const ab = adds[ai]!;
+            rendered.push({
+              html: `<div class="diff-rich-block-add">${renderSingleBlock(ab)}</div>`,
+              changed: true,
+              isH2: ab.kind === "heading" && ab.level === 2,
+            });
+          }
+        }
+        continue;
+      }
+
+      // Pure add
+      rendered.push({
+        html: `<div class="diff-rich-block-add">${renderSingleBlock(op.block)}</div>`,
+        changed: true,
+        isH2: op.block.kind === "heading" && op.block.level === 2,
+      });
+      idx++;
+    }
+
+    if (!rendered.some((r) => r.changed)) {
+      return `<div class="px-4 py-6 text-center font-mono text-xs opacity-55">No differences between selected revisions.</div>`;
+    }
+
+    const keep = new Uint8Array(rendered.length);
+    if (!contextOnly) {
+      keep.fill(1);
+    } else {
+      for (let k = 0; k < rendered.length; k++) {
+        if (!rendered[k]!.changed) continue;
+        keep[k] = 1;
+        if (k > 0) keep[k - 1] = 1;
+        if (k + 1 < rendered.length) keep[k + 1] = 1;
+        // Always include the owning <h2> heading so the section context is clear
+        for (let h = k - 1; h >= 0; h--) {
+          if (rendered[h]!.isH2) {
+            keep[h] = 1;
+            break;
+          }
+        }
+      }
+    }
+
+    const htmlParts: string[] = [];
+    let p = 0;
+    while (p < rendered.length) {
+      if (!keep[p]) {
+        let skipped = 0;
+        while (p < rendered.length && !keep[p]) {
+          skipped++;
+          p++;
+        }
+        htmlParts.push(
+          `<div class="my-4 rounded-md border border-dashed border-current/12 py-1.5 text-center font-mono text-[11px] opacity-45">··· ${skipped} unchanged block${skipped === 1 ? "" : "s"} ···</div>`,
+        );
+        continue;
+      }
+      htmlParts.push(rendered[p]!.html);
+      p++;
+    }
+
+    return `<div class="artspec-prose artspec-rich-diff px-1 py-1">${htmlParts.join("\n")}</div>`;
+  }
+
+  // Raw line-diff fallback (for `Raw` toggle & exact +/- line stats)
+  function diffRawLines(oldText: string, newText: string) {
     const a = oldText.replace(/\r\n/g, "\n").split("\n");
     const b = newText.replace(/\r\n/g, "\n").split("\n");
     const dp = lcs(a, b);
@@ -242,30 +688,52 @@ const payload = JSON.stringify({ sources, defaultLang });
       lines.push({ type: "add", newLine: newNum++, text: b[j++]! });
       added++;
     }
-    let idx = 0;
-    while (idx < lines.length) {
-      if (lines[idx]!.type !== "del") {
-        idx++;
-        continue;
-      }
-      const ds = idx;
-      while (idx < lines.length && lines[idx]!.type === "del") idx++;
-      const as = idx;
-      while (idx < lines.length && lines[idx]!.type === "add") idx++;
-      const pair = Math.min(as - ds, idx - as);
-      for (let k = 0; k < pair; k++) {
-        const d = lines[ds + k]!;
-        const ad = lines[as + k]!;
-        const sp = inlineSpans(d.text, ad.text);
-        d.spans = sp.oldSpans;
-        ad.spans = sp.newSpans;
-      }
-    }
     return { lines, added, removed };
   }
 
-  function esc(s: string) {
-    return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  function renderRawDiff(lines: DiffLine[], added: number, removed: number, contextOnly: boolean): string {
+    if (added === 0 && removed === 0) {
+      return `<div class="px-4 py-6 text-center font-mono text-xs opacity-55">No differences between selected revisions.</div>`;
+    }
+    const keep = new Uint8Array(lines.length);
+    if (!contextOnly) keep.fill(1);
+    else {
+      const CTX = 3;
+      for (let i = 0; i < lines.length; i++) {
+        if (lines[i]!.type !== "equal") {
+          for (let k = Math.max(0, i - CTX); k <= Math.min(lines.length - 1, i + CTX); k++) keep[k] = 1;
+        }
+      }
+    }
+    const rows: string[] = [];
+    let i = 0;
+    while (i < lines.length) {
+      if (!keep[i]) {
+        let skipped = 0;
+        while (i < lines.length && !keep[i]) {
+          skipped++;
+          i++;
+        }
+        rows.push(
+          `<div class="border-y border-current/8 bg-current/[0.03] px-3 py-1 text-center text-[11px] opacity-45">··· ${skipped} unchanged line${skipped === 1 ? "" : "s"} ···</div>`,
+        );
+        continue;
+      }
+      const ln = lines[i]!;
+      const rowCls = ln.type === "add" ? "bg-emerald-500/12" : ln.type === "del" ? "bg-rose-500/12" : "";
+      const sign = ln.type === "add" ? "+" : ln.type === "del" ? "-" : " ";
+      const signCls = ln.type === "add" ? "text-emerald-500" : ln.type === "del" ? "text-rose-500" : "opacity-30";
+      rows.push(
+        `<div class="grid grid-cols-[2.5rem_2.5rem_1.25rem_minmax(0,1fr)] px-2 ${rowCls}">` +
+          `<span class="select-none pr-2 text-right text-[11px] opacity-35 tabular-nums">${ln.oldLine ?? ""}</span>` +
+          `<span class="select-none pr-2 text-right text-[11px] opacity-35 tabular-nums">${ln.newLine ?? ""}</span>` +
+          `<span class="select-none text-center ${signCls}">${sign}</span>` +
+          `<span class="whitespace-pre-wrap break-words">${esc(ln.text) || "&nbsp;"}</span>` +
+          `</div>`,
+      );
+      i++;
+    }
+    return `<div class="overflow-x-auto rounded-lg border border-current/10 font-mono text-[12px] leading-6">${rows.join("")}</div>`;
   }
 
   const panel = document.querySelector<HTMLElement>("[data-artspec-diff-panel]");
@@ -286,11 +754,12 @@ const payload = JSON.stringify({ sources, defaultLang });
     const ctxBtn = panel.querySelector<HTMLButtonElement>("[data-diff-context-toggle]")!;
     const closeBtn = panel.querySelector<HTMLButtonElement>("[data-diff-close]")!;
     const prLink = panel.querySelector<HTMLAnchorElement>("[data-diff-pr-link]")!;
+    const viewBtns = [...panel.querySelectorAll<HTMLButtonElement>("[data-diff-view]")];
 
     let activeLang: "en" | "zh" = defaultLang;
+    let viewMode: "rich" | "raw" = "rich";
     let contextOnly = true;
 
-    // Smart defaults: if open PR exists, compare latest version -> open PR; else prev version -> latest version
     if (openPrs.length > 0 && versions.length > 0) {
       selBase.value = versions[0]!.id;
       selTarget.value = openPrs[0]!.id;
@@ -321,78 +790,23 @@ const payload = JSON.stringify({ sources, defaultLang });
         prLink.classList.remove("inline-flex");
       }
 
-      const { lines, added, removed } = diffTexts(textOf(baseSrc), textOf(targetSrc));
+      const oldText = textOf(baseSrc);
+      const newText = textOf(targetSrc);
+      const { lines, added, removed } = diffRawLines(oldText, newText);
       statsEl.innerHTML = `<span class="text-emerald-500">+${added}</span> <span class="opacity-35">/</span> <span class="text-rose-500">-${removed}</span>`;
       ctxBtn.textContent = contextOnly ? "Show full doc" : "Changes only";
 
-      if (added === 0 && removed === 0) {
-        outputEl.innerHTML = `<div class="px-4 py-6 text-center text-xs opacity-55">No differences between selected revisions.</div>`;
-        return;
-      }
+      viewBtns.forEach((b) => {
+        const active = b.dataset.diffView === viewMode;
+        b.classList.toggle("bg-current/12", active);
+        b.classList.toggle("opacity-100", active);
+        b.classList.toggle("opacity-55", !active);
+      });
 
-      const keep = new Uint8Array(lines.length);
-      if (!contextOnly) {
-        keep.fill(1);
-      } else {
-        const CTX = 3;
-        for (let i = 0; i < lines.length; i++) {
-          if (lines[i]!.type !== "equal") {
-            for (let k = Math.max(0, i - CTX); k <= Math.min(lines.length - 1, i + CTX); k++) {
-              keep[k] = 1;
-            }
-          }
-        }
-      }
-
-      const rows: string[] = [];
-      let i = 0;
-      while (i < lines.length) {
-        if (!keep[i]) {
-          let skipped = 0;
-          while (i < lines.length && !keep[i]) {
-            skipped++;
-            i++;
-          }
-          rows.push(
-            `<div class="border-y border-current/8 bg-current/[0.03] px-3 py-1 text-center text-[11px] opacity-45">··· ${skipped} unchanged line${skipped === 1 ? "" : "s"} ···</div>`,
-          );
-          continue;
-        }
-        const ln = lines[i]!;
-        const rowCls =
-          ln.type === "add"
-            ? "bg-emerald-500/12"
-            : ln.type === "del"
-              ? "bg-rose-500/12"
-              : "";
-        const sign = ln.type === "add" ? "+" : ln.type === "del" ? "-" : " ";
-        const signCls =
-          ln.type === "add"
-            ? "text-emerald-500"
-            : ln.type === "del"
-              ? "text-rose-500"
-              : "opacity-30";
-        const contentHtml = ln.spans
-          ? ln.spans
-              .map((sp) => {
-                const t = esc(sp.text);
-                if (sp.type === "add") return `<mark class="rounded-xs bg-emerald-500/30 text-inherit px-0.5">${t}</mark>`;
-                if (sp.type === "del") return `<mark class="rounded-xs bg-rose-500/30 text-inherit px-0.5">${t}</mark>`;
-                return t;
-              })
-              .join("")
-          : esc(ln.text);
-        rows.push(
-          `<div class="grid grid-cols-[2.5rem_2.5rem_1.25rem_minmax(0,1fr)] px-2 ${rowCls}">` +
-            `<span class="select-none pr-2 text-right text-[11px] opacity-35 tabular-nums">${ln.oldLine ?? ""}</span>` +
-            `<span class="select-none pr-2 text-right text-[11px] opacity-35 tabular-nums">${ln.newLine ?? ""}</span>` +
-            `<span class="select-none text-center ${signCls}">${sign}</span>` +
-            `<span class="whitespace-pre-wrap break-words">${contentHtml || "&nbsp;"}</span>` +
-            `</div>`,
-        );
-        i++;
-      }
-      outputEl.innerHTML = rows.join("");
+      outputEl.innerHTML =
+        viewMode === "rich"
+          ? renderRichDiff(oldText, newText, contextOnly)
+          : renderRawDiff(lines, added, removed, contextOnly);
     }
 
     selBase.addEventListener("change", renderDiff);
@@ -400,6 +814,12 @@ const payload = JSON.stringify({ sources, defaultLang });
     ctxBtn.addEventListener("click", () => {
       contextOnly = !contextOnly;
       renderDiff();
+    });
+    viewBtns.forEach((btn) => {
+      btn.addEventListener("click", () => {
+        viewMode = btn.dataset.diffView as "rich" | "raw";
+        renderDiff();
+      });
     });
 
     panel.querySelectorAll<HTMLButtonElement>("[data-diff-open-pr]").forEach((btn) => {
