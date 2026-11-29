@@ -42,6 +42,8 @@ jobs:
             npx --yes pnpm@10 install --frozen-lockfile
             npx --yes pnpm@10 --filter artspec build
             node packages/artspec/dist/cli.js check-changelog --base "origin/${BASE_REF}" ${RELEASE_FLAG}
+          elif [ -x "node_modules/.bin/artspec" ]; then
+            ./node_modules/.bin/artspec check-changelog --base "origin/${BASE_REF}" ${RELEASE_FLAG}
           else
-            npx --yes artspec check-changelog --base "origin/${BASE_REF}" ${RELEASE_FLAG}
+            npx --yes https://github.com/Prism-Shadow/artspec/releases/download/v0.1.0/artspec-0.1.0.tgz check-changelog --base "origin/${BASE_REF}" ${RELEASE_FLAG}
           fi

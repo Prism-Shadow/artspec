@@ -17,6 +17,7 @@ export interface RfcConfig {
   invariantsStyle: InvariantsStyle;
   invariantsBeforeChanges: boolean;
   changesForNew: boolean;
+  forbidHandKeptHeaders: boolean;
   forbidCodeLinks: boolean;
   requirePrChecklist: boolean;
   duplicateAllowed: string[];
@@ -63,6 +64,7 @@ export const DEFAULT_CONFIG: ArtspecConfig = {
     invariantsStyle: "any",
     invariantsBeforeChanges: false,
     changesForNew: true,
+    forbidHandKeptHeaders: true,
     forbidCodeLinks: true,
     requirePrChecklist: true,
     duplicateAllowed: [],

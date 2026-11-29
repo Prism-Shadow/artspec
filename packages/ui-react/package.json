@@ -15,14 +15,13 @@
     "build": "tsc -p tsconfig.json",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
-  "dependencies": {
-    "artspec": "workspace:*"
-  },
   "peerDependencies": {
+    "artspec": ">=0.1.0",
     "react": ">=18.0.0"
   },
   "devDependencies": {
     "@types/react": "^19.0.0",
+    "artspec": "workspace:*",
     "react": "^19.1.0"
   }
 }

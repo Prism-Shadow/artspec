@@ -19,22 +19,22 @@ importers:
 
   packages/ui-astro:
     dependencies:
-      artspec:
-        specifier: workspace:*
-        version: link:../artspec
       astro:
         specifier: '>=5.0.0'
         version: 5.18.2(@types/node@24.19.4)(jiti@2.7.0)(lightningcss@1.33.0)(rollup@4.68.9)(typescript@5.9.3)
-
-  packages/ui-react:
-    dependencies:
+    devDependencies:
       artspec:
         specifier: workspace:*
         version: link:../artspec
+
+  packages/ui-react:
     devDependencies:
       '@types/react':
         specifier: ^19.0.0
         version: 19.3.3
+      artspec:
+        specifier: workspace:*
+        version: link:../artspec
       react:
         specifier: ^19.1.0
         version: 19.3.1

@@ -19,6 +19,7 @@ const BARE_CODE_PERMALINK_RE =
   /https?:\/\/(?:(?:www\.)?github\.com\/[^/\s)>]+\/[^/\s)>]+\/(?:blob|tree|commit|raw)\/[^\s)>]+|(?:www\.)?gitlab\.com\/[^/\s)>]+\/[^/\s)>]+\/-\/(?:blob|tree|commit|raw)\/[^\s)>]+|raw\.githubusercontent\.com\/[^\s)>]+)/gi;
 
 const RELATIVE_ESCAPE_RE = /^(?:\.\/)?\.\.(?:\/|\\|$)/;
+const ALLOWED_PARENT_RFC_DOC_RE = /^(?:\.\/)?\.\.\/(?:README(?:\.[a-z-]+)?\.md|0000-template\.md|TEMPLATE\.md)(?:#.*)?$/i;
 
 /** Strip fenced code blocks, HTML comments, and inline code spans before scanning prose links. */
 function stripCodeAndComments(text: string): string {
@@ -46,7 +47,10 @@ export function findForbiddenCodeLinks(text: string): string[] {
   // Markdown inline links: [text](url "optional title")
   for (const m of cleaned.matchAll(/\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+["'][^"']*["'])?\s*\)/g)) {
     const target = m[1]!;
-    if (CODE_PERMALINK_RE.test(target) || RELATIVE_ESCAPE_RE.test(target)) {
+    if (
+      CODE_PERMALINK_RE.test(target) ||
+      (RELATIVE_ESCAPE_RE.test(target) && !ALLOWED_PARENT_RFC_DOC_RE.test(target))
+    ) {
       found.add(target);
     }
   }
@@ -54,7 +58,10 @@ export function findForbiddenCodeLinks(text: string): string[] {
   // Reference-style link definitions: [ref]: url
   for (const m of cleaned.matchAll(/^\s*\[[^\]]+\]:\s*<?(\S+?)>?(?:\s+["'(].*)?$/gm)) {
     const target = m[1]!;
-    if (CODE_PERMALINK_RE.test(target) || RELATIVE_ESCAPE_RE.test(target)) {
+    if (
+      CODE_PERMALINK_RE.test(target) ||
+      (RELATIVE_ESCAPE_RE.test(target) && !ALLOWED_PARENT_RFC_DOC_RE.test(target))
+    ) {
       found.add(target);
     }
   }
@@ -279,23 +286,26 @@ export function checkRfcs(
 
     // Forbidden hand-kept PR / Rev header lines
     const { header, body } = splitDoc(text);
-    const headings = rfcs.headings[lang] ?? rfcs.headings[primaryLang] ?? { changes: "Changes", invariants: "Invariants" };
+    const primaryHeadings = rfcs.headings[primaryLang] ?? { changes: "Changes", invariants: "Invariants" };
+    const headings = rfcs.headings[lang] ?? primaryHeadings;
 
-    for (const line of header.split("\n")) {
-      if (FORBIDDEN_HEADER_LINES.some((re) => re.test(line))) {
-        errors.push(
-          `${name}: the header line "${line.trim()}" is kept by hand; related pull requests come from labels and the version from ## ${headings.changes}`,
-        );
+    if (rfcs.forbidHandKeptHeaders) {
+      for (const line of header.split("\n")) {
+        if (FORBIDDEN_HEADER_LINES.some((re) => re.test(line))) {
+          errors.push(
+            `${name}: the header line "${line.trim()}" is kept by hand; related pull requests come from labels and the version from ## ${headings.changes}`,
+          );
+        }
       }
     }
 
-    // Required sections (checked on primary language; Changes required on every language)
+    // Required sections (checked on primary language; Changes mirrored on secondary when required)
     const present = sections(body);
     if (isPrimary) {
       for (const section of rfcs.requiredSections) {
         if (!present.has(section)) errors.push(`${name}: missing section ## ${section}`);
       }
-    } else if (!present.has(headings.changes)) {
+    } else if (rfcs.requiredSections.includes(primaryHeadings.changes) && !present.has(headings.changes)) {
       errors.push(`${name}: missing section ## ${headings.changes}`);
     }
 
