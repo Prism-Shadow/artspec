@@ -1,4 +1,25 @@
 {
-  "updatedAt": "2026-11-29T15:35:00.000Z",
-  "prs": []
+  "updatedAt": "2026-11-29T16:37:58.464Z",
+  "prs": [
+    {
+      "number": 1,
+      "title": "docs(rfc): specify Smartlog PR Stack Graph UI contract in RFC-0001",
+      "url": "https://github.com/Prism-Shadow/artspec/pull/1",
+      "status": "merged",
+      "baseRefName": "main",
+      "headRefOid": "6e1a9ed33cda4b3db9680302b86477a993107d6c",
+      "createdAt": "2026-11-29T16:37:31Z",
+      "mergedAt": "2026-11-29T16:37:36Z",
+      "closedAt": "2026-11-29T16:37:36Z",
+      "rfcs": [
+        {
+          "id": "RFC-0001-artspec-contract",
+          "number": "RFC-0001",
+          "title": "RFC-0001 ArtificialSpectrum Configuration and Surface Contract",
+          "titleZh": "RFC-0001 ArtificialSpectrum 配置与表面协议",
+          "version": "v1.1.0"
+        }
+      ]
+    }
+  ]
 }
