@@ -1,4 +1,4 @@
-import type { ChangelogRelease } from "artspec";
+import type { ChangelogRelease } from "artspec/browser";
 
 export interface ChangelogTimelineProps {
   releases: readonly ChangelogRelease[];

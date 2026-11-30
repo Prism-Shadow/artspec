@@ -320,3 +320,66 @@ export function countRfcTreeEntries(node: RfcTreeNode): number {
   }
   return count;
 }
+
+/** Collect every tree node key that has collapsible children. */
+export function collapsibleRfcTreeKeys(nodes: readonly RfcTreeNode[]): string[] {
+  const keys: string[] = [];
+  const walk = (list: readonly RfcTreeNode[]) => {
+    for (const node of list) {
+      if (node.children?.length) {
+        keys.push(node.key);
+        walk(node.children);
+      }
+    }
+  };
+  walk(nodes);
+  return keys;
+}
+
+/** Short 4-digit RFC number (e.g. `"PRFC-0001"` / `"RFC-0001"` -> `"0001"`). */
+export function shortRfcNumber(number: string): string {
+  const m = /(\d{4})$/.exec(number.trim());
+  return m ? m[1]! : number;
+}
+
+/**
+ * Strip the leading `# H1` title, language-switch link (`[中文版]` / `[English]`),
+ * optional header metadata bullets (`Feature Name`, `Start Date`), and optional trailing
+ * `## Changes` / `## 变更记录` section from a raw RFC Markdown string.
+ */
+export function stripRfcMarkdown(
+  raw: string,
+  options: {
+    stripHeaderFields?: boolean;
+    stripChanges?: boolean;
+    changesHeadings?: readonly string[];
+  } = {},
+): string {
+  let out = raw
+    .replace(/\r\n/g, "\n")
+    .replace(/^#\s+.+\n+/, "")
+    .replace(/^\[(?:中文版|English)\]\([^)\n]+\.md\)\n+/m, "")
+    .trimStart();
+
+  if (options.stripHeaderFields) {
+    const idx = out.search(/^##\s/m);
+    if (idx > 0) {
+      const head = out
+        .slice(0, idx)
+        .split("\n")
+        .filter((line) => !/^\s*[-*]\s*[^:：\n]+?\s*[:：]\s*.+$/.test(line))
+        .join("\n")
+        .trim();
+      out = head ? `${head}\n\n${out.slice(idx)}` : out.slice(idx);
+    }
+  }
+
+  if (options.stripChanges) {
+    const headings = options.changesHeadings ?? ["Changes", "变更记录"];
+    const escaped = headings.map((h) => h.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+    const re = new RegExp(`\\n*^##\\s+(?:${escaped.join("|")})\\s*\\n[\\s\\S]*$`, "m");
+    out = out.replace(re, "").trimEnd();
+  }
+
+  return out;
+}

@@ -1,6 +1,6 @@
 {
   "name": "artspec",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "ArtificialSpectrum — agent-native RFCs & zero-conflict changelogs: checkers, GitHub PR automation, Vite plugins, and CLI.",
   "license": "Apache-2.0",
   "type": "module",
@@ -11,6 +11,10 @@
     ".": {
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
+    },
+    "./browser": {
+      "types": "./dist/browser.d.ts",
+      "import": "./dist/browser.js"
     },
     "./rfcs": {
       "types": "./dist/rfcs/index.d.ts",
