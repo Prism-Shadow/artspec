@@ -3,7 +3,7 @@ const SEMVER_STRICT =
   /^v(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 
 const SEMVER_FLEX =
-  /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)(?:\.(0|[1-9]\d*))?(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
+  /^v?(0|[1-9]\d*)(?:\.(0|[1-9]\d*)(?:\.(0|[1-9]\d*))?)?(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 
 export interface SemverTuple {
   major: number;
@@ -26,7 +26,7 @@ export function parseSemverTuple(version: string | undefined): SemverTuple | nul
   const m = SEMVER_FLEX.exec((version ?? "").trim());
   if (!m) return null;
   const major = Number(m[1]);
-  const minor = Number(m[2]);
+  const minor = Number(m[2] ?? "0");
   const patch = Number(m[3] ?? "0");
   if (major === 0 && minor === 0 && patch === 0) return null;
   return { major, minor, patch, pre: m[4] ?? "" };
@@ -52,7 +52,7 @@ function comparePreRelease(a: string, b: string): number {
   return 0;
 }
 
-export function compareSemver(a: string, b: string): number {
+export function compareSemver(a?: string, b?: string): number {
   const ta = parseSemverTuple(a);
   const tb = parseSemverTuple(b);
   if (!ta && !tb) return 0;

@@ -312,7 +312,13 @@ export function buildRfcTree(
   return roots;
 }
 
-export function countRfcTreeEntries(node: RfcTreeNode): number {
+export interface RfcTreeLikeNode {
+  key: string;
+  entry?: unknown;
+  children?: readonly RfcTreeLikeNode[];
+}
+
+export function countRfcTreeEntries(node: RfcTreeLikeNode): number {
   let count = 0;
   for (const child of node.children ?? []) {
     if (child.entry) count += 1;
@@ -322,9 +328,9 @@ export function countRfcTreeEntries(node: RfcTreeNode): number {
 }
 
 /** Collect every tree node key that has collapsible children. */
-export function collapsibleRfcTreeKeys(nodes: readonly RfcTreeNode[]): string[] {
+export function collapsibleRfcTreeKeys(nodes: readonly RfcTreeLikeNode[]): string[] {
   const keys: string[] = [];
-  const walk = (list: readonly RfcTreeNode[]) => {
+  const walk = (list: readonly RfcTreeLikeNode[]) => {
     for (const node of list) {
       if (node.children?.length) {
         keys.push(node.key);
@@ -336,10 +342,9 @@ export function collapsibleRfcTreeKeys(nodes: readonly RfcTreeNode[]): string[] 
   return keys;
 }
 
-/** Short 4-digit RFC number (e.g. `"PRFC-0001"` / `"RFC-0001"` -> `"0001"`). */
+/** Short numeric portion of an RFC number (e.g. `"PRFC-0001"` / `"RFC-0001"` -> `"0001"`). */
 export function shortRfcNumber(number: string): string {
-  const m = /(\d{4})$/.exec(number.trim());
-  return m ? m[1]! : number;
+  return number.trim().replace(/^[A-Z][A-Z0-9_-]*-/, "");
 }
 
 /**

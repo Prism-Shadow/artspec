@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  buildRfcIndex,
+  buildRfcSearchRecords,
   buildRfcTree,
+  buildRfcTreeFromSpec,
   checkRfcPrBody,
   checkRfcs,
+  collapsibleRfcTreeKeys,
   compareSemver,
   computeLineDiff,
   computeRfcMeta,
@@ -12,9 +16,18 @@ import {
   extractRfcHeaderFields,
   extractRfcVersionSnapshots,
   findForbiddenCodeLinks,
+  findRfcSearchMatchRanges,
+  formatRfcTreeMarkdown,
   hasRfcPrChecklist,
+  isMajorRfcVersion,
   isSemver,
+  rfcEntryOf,
   rfcLabelsFor,
+  rfcPagerFor,
+  searchRfcRecords,
+  shortRfcNumber,
+  shortRfcTitle,
+  toRfcIndexTree,
   versionsOf,
 } from "../index.js";
 
@@ -371,4 +384,66 @@ test("PR description checklist check enforces checked artspec-rfcs box only on R
     checkRfcs(added, base, { languages: ["en"], prBody: "Summary\n\n- [x] 已按照 artspec-rfcs 书写 RFC" }),
     [],
   );
+});
+
+test("catalog index, spec tree, markdown formatting, pagination, and search work browser-safely", () => {
+  assert.equal(isMajorRfcVersion("v1"), true);
+  assert.equal(isMajorRfcVersion("v0.2"), true);
+  assert.equal(isMajorRfcVersion("v1.0.0-alpha.1"), false);
+  assert.equal(shortRfcNumber("PRFC-0001"), "0001");
+  assert.equal(shortRfcTitle("PRFC-0008 Telemetry: Let the System Itself Say", "PRFC"), "Telemetry");
+
+  const entries = buildRfcIndex(
+    {
+      "rfcs/PRFC-0001-module.md": "# PRFC-0001 Module\n\n## Summary\n\nCore module system.\n\n## Changes\n\n### v1.0.0\n- Initial.\n",
+      "rfcs/PRFC-0001-module.zh.md": "# PRFC-0001 模块\n\n## 摘要\n\n核心模块系统。\n",
+    },
+    [
+      {
+        number: 10,
+        title: "docs: add PRFC-0001",
+        url: "https://github.com/org/repo/pull/10",
+        status: "merged",
+        baseRefName: "main",
+        headRefOid: "sha1",
+        rfcs: [{ id: "PRFC-0001-module", number: "PRFC-0001", title: "PRFC-0001 Module", version: "v1.0.0" }],
+      },
+      {
+        number: 20,
+        title: "docs: revise PRFC-0001",
+        url: "https://github.com/org/repo/pull/20",
+        status: "draft",
+        baseRefName: "main",
+        headRefOid: "sha2",
+        rfcs: [{ id: "PRFC-0001-module", number: "PRFC-0001", title: "PRFC-0001 Module", version: "v2.0.0" }],
+      },
+    ],
+    { prefix: "PRFC" },
+  );
+
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0]?.prNumber, 10);
+  assert.equal(entries[0]?.openEditions?.length, 1);
+  assert.equal(rfcEntryOf(entries, "PRFC-0001", { prefix: "PRFC" })?.id, "PRFC-0001-module");
+
+  const tree = buildRfcTreeFromSpec(
+    entries,
+    [{ key: "core", label: "Core", children: [{ key: "PRFC-0001-module", rfcId: "PRFC-0001-module" }] }],
+  );
+  assert.deepEqual(collapsibleRfcTreeKeys(tree), ["core", "PRFC-0001-module"]);
+  assert.equal(countRfcTreeEntries(tree[0]!), 1);
+  const uiTree = toRfcIndexTree(tree, "en", { prefix: "PRFC" });
+  assert.equal(uiTree[0]?.children?.[0]?.entry?.href, "/rfcs/PRFC-0001-module");
+  const mdLines = formatRfcTreeMarkdown(tree, "en", { prefix: "PRFC" });
+  assert.ok(mdLines.some((l) => l.includes("- **Core**")));
+  assert.ok(mdLines.some((l) => l.includes("[PRFC-0001](/rfcs/PRFC-0001-module) Module")));
+
+  const pager = rfcPagerFor(entries, "PRFC-0001-module", "en", "RFC index");
+  assert.equal(pager.prev?.href, "/rfcs");
+  assert.equal(pager.next, undefined);
+
+  const records = buildRfcSearchRecords(entries, "en", { title: "RFC index", body: "Overview text." });
+  const hits = searchRfcRecords(records, "module");
+  assert.ok(hits.some((h) => h.record.href === "/rfcs/PRFC-0001-module"));
+  assert.deepEqual(findRfcSearchMatchRanges("PRFC-0001 Module system", "module"), [{ start: 10, end: 16 }]);
 });

@@ -39,4 +39,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ inputs.pr-number || github.event.pull_request.number }}
-        run: npx --yes https://github.com/Prism-Shadow/artspec/releases/download/v0.2.0/artspec-0.2.0.tgz label-pr "${PR_NUMBER}" --repo "${{ github.repository }}"
+        run: npx --yes https://github.com/Prism-Shadow/artspec/releases/download/v0.2.1/artspec-0.2.1.tgz label-pr "${PR_NUMBER}" --repo "${{ github.repository }}"
