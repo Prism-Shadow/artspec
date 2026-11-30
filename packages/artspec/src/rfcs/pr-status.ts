@@ -348,22 +348,27 @@ export function loadRfcPrStatuses({
   graphql?: GraphqlRunner;
 } = {}): RfcPrStatusCache {
   const resolvePath = (p: string) => (isAbsolute(p) ? p : join(rootDir, p));
-  const resolvedSeed = resolvePath(seedFile ?? config.rfcs.seedFile);
+  const rawSeed = seedFile ?? config.rfcs.seedFile;
+  const resolvedSeed = rawSeed ? resolvePath(rawSeed) : null;
   const resolvedCache = resolvePath(cacheFile ?? config.rfcs.cacheFile);
 
   const seedNewer =
+    resolvedSeed !== null &&
     existsSync(resolvedSeed) &&
     existsSync(resolvedCache) &&
     statSync(resolvedSeed).mtimeMs >= statSync(resolvedCache).mtimeMs;
   const cached = seedNewer
-    ? (readJsonIfExists(resolvedSeed) ?? readJsonIfExists(resolvedCache))
-    : (readJsonIfExists(resolvedCache) ?? readJsonIfExists(resolvedSeed));
+    ? ((resolvedSeed ? readJsonIfExists(resolvedSeed) : undefined) ?? readJsonIfExists(resolvedCache))
+    : (readJsonIfExists(resolvedCache) ?? (resolvedSeed ? readJsonIfExists(resolvedSeed) : undefined));
 
   if (offline) {
-    return readJsonIfExists(resolvedSeed) ?? readJsonIfExists(resolvedCache) ?? {
-      updatedAt: new Date(now).toISOString(),
-      prs: [],
-    };
+    return (
+      (resolvedSeed ? readJsonIfExists(resolvedSeed) : undefined) ??
+      readJsonIfExists(resolvedCache) ?? {
+        updatedAt: new Date(now).toISOString(),
+        prs: [],
+      }
+    );
   }
 
   try {

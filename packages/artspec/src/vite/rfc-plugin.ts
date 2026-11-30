@@ -43,9 +43,11 @@ export function artspecRfcPlugin(options: ArtspecRfcPluginOptions = {}): ViteLik
     ? { config: options.config, rootDir: options.rootDir ?? process.cwd() }
     : loadConfig(options.rootDir ?? process.cwd());
 
-  const seedPath = isAbsolute(loaded.config.rfcs.seedFile)
-    ? loaded.config.rfcs.seedFile
-    : join(loaded.rootDir, loaded.config.rfcs.seedFile);
+  const seedPath = loaded.config.rfcs.seedFile
+    ? isAbsolute(loaded.config.rfcs.seedFile)
+      ? loaded.config.rfcs.seedFile
+      : join(loaded.rootDir, loaded.config.rfcs.seedFile)
+    : null;
 
   let cache: RfcPrStatusCache | undefined;
 
@@ -56,7 +58,7 @@ export function artspecRfcPlugin(options: ArtspecRfcPluginOptions = {}): ViteLik
     },
     load(id) {
       if (id !== resolvedId) return null;
-      this.addWatchFile?.(seedPath);
+      if (seedPath) this.addWatchFile?.(seedPath);
       const offline =
         options.offline ??
         (process.env.ARTSPEC_OFFLINE === "1" || process.env.VITEST === "true");
@@ -74,7 +76,7 @@ export function artspecRfcPlugin(options: ArtspecRfcPluginOptions = {}): ViteLik
       ].join("\n");
     },
     handleHotUpdate({ file, server }) {
-      if (file === seedPath) {
+      if (seedPath && file === seedPath) {
         cache = undefined;
         const mod = server.moduleGraph.getModuleById(resolvedId);
         if (mod) server.moduleGraph.invalidateModule(mod);

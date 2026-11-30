@@ -132,9 +132,15 @@ export function sections(body: string): Map<string, string[]> {
   return out;
 }
 
-/** All `### <version>` headings inside `## <heading>`, or `null` when that section is absent. */
-export function versionsOf(text: string, heading: string): string[] | null {
-  const lines = sections(splitDoc(text).body).get(heading);
+/** All `### <version>` headings inside any matching `## <heading>`, or `null` when absent. */
+export function versionsOf(text: string, heading: string | readonly string[]): string[] | null {
+  const secMap = sections(splitDoc(text).body);
+  const candidates = typeof heading === "string" ? [heading] : heading;
+  let lines: string[] | undefined;
+  for (const h of candidates) {
+    lines = secMap.get(h);
+    if (lines) break;
+  }
   if (!lines) return null;
   return lines.flatMap((line) => {
     const m = /^###\s+(.+?)\s*$/.exec(line);
@@ -149,14 +155,16 @@ function highest(versions: readonly string[]): string | undefined {
 function checkInvariants(
   name: string,
   text: string,
-  heading: string,
-  changesHeading: string,
+  headings: readonly string[],
+  changesHeadings: readonly string[],
   config: RfcConfig,
   errors: string[],
 ): boolean {
   const secMap = sections(splitDoc(text).body);
-  const lines = secMap.get(heading);
-  if (!lines) return false;
+  const heading = headings.find((h) => secMap.has(h));
+  if (!heading) return false;
+  const lines = secMap.get(heading)!;
+  const changesHeading = changesHeadings.find((h) => secMap.has(h)) ?? changesHeadings[0] ?? "Changes";
 
   if (config.invariantsBeforeChanges) {
     const names = [...secMap.keys()];
@@ -286,12 +294,20 @@ export function checkRfcs(
 
     // Forbidden hand-kept PR / Rev header lines
     const { header, body } = splitDoc(text);
+    const baseSplit = base?.has(name) ? splitDoc(base.get(name)!) : null;
+    const baseUnchanged = baseSplit !== null && baseSplit.body.trim() === body.trim();
     const primaryHeadings = rfcs.headings[primaryLang] ?? { changes: "Changes", invariants: "Invariants" };
     const headings = rfcs.headings[lang] ?? primaryHeadings;
+    const changesCandidates = [...new Set([headings.changes, primaryHeadings.changes])];
+    const invariantsCandidates = [...new Set([headings.invariants, primaryHeadings.invariants])];
 
     if (rfcs.forbidHandKeptHeaders) {
+      const legacyHeaderLines = baseSplit
+        ? new Set(baseSplit.header.split("\n").map((l) => l.trim()))
+        : null;
       for (const line of header.split("\n")) {
         if (FORBIDDEN_HEADER_LINES.some((re) => re.test(line))) {
+          if (legacyHeaderLines?.has(line.trim())) continue;
           errors.push(
             `${name}: the header line "${line.trim()}" is kept by hand; related pull requests come from labels and the version from ## ${headings.changes}`,
           );
@@ -299,14 +315,26 @@ export function checkRfcs(
       }
     }
 
-    // Required sections (checked on primary language; Changes mirrored on secondary when required)
+    // Required sections (checked on primary language; Changes mirrored on secondary when required).
+    // When comparing against git base, untouched legacy RFCs that already lacked a section do not block unrelated PRs.
     const present = sections(body);
+    const basePresent = baseSplit ? sections(baseSplit.body) : null;
     if (isPrimary) {
       for (const section of rfcs.requiredSections) {
-        if (!present.has(section)) errors.push(`${name}: missing section ## ${section}`);
+        if (!present.has(section)) {
+          if (baseUnchanged && basePresent && !basePresent.has(section)) continue;
+          errors.push(`${name}: missing section ## ${section}`);
+        }
       }
-    } else if (rfcs.requiredSections.includes(primaryHeadings.changes) && !present.has(headings.changes)) {
-      errors.push(`${name}: missing section ## ${headings.changes}`);
+    } else if (
+      rfcs.requiredSections.includes(primaryHeadings.changes) &&
+      !changesCandidates.some((h) => present.has(h))
+    ) {
+      const legacyMissing =
+        baseUnchanged && basePresent && !changesCandidates.some((h) => basePresent.has(h));
+      if (!legacyMissing) {
+        errors.push(`${name}: missing section ## ${headings.changes}`);
+      }
     }
 
     // Forbidden source code permalinks / repo-escaping relative links
@@ -323,7 +351,7 @@ export function checkRfcs(
     }
 
     // SemVer `## Changes`
-    const changes = versionsOf(text, headings.changes);
+    const changes = versionsOf(text, changesCandidates);
     if (changes !== null) {
       if (changes.length === 0) {
         errors.push(`${name}: ## ${headings.changes} has no ### vX.Y.Z heading`);
@@ -341,14 +369,20 @@ export function checkRfcs(
     }
 
     // Optional `## Invariants`
-    const hasInv = checkInvariants(name, text, headings.invariants, headings.changes, rfcs, errors);
+    const hasInv = checkInvariants(
+      name,
+      text,
+      invariantsCandidates,
+      changesCandidates,
+      rfcs,
+      errors,
+    );
     if (!invariantsPresent.has(baseName)) invariantsPresent.set(baseName, new Map());
     invariantsPresent.get(baseName)!.set(lang, hasInv);
 
     // Cross-language version parity
     if (!isPrimary) {
       const primaryFile = `${baseName}.md`;
-      const primaryHeadings = rfcs.headings[primaryLang] ?? { changes: "Changes", invariants: "Invariants" };
       if (files.has(primaryFile)) {
         const primaryVersions = versionsOf(files.get(primaryFile)!, primaryHeadings.changes) ?? [];
         const ownVersions = changes ?? [];
@@ -360,7 +394,7 @@ export function checkRfcs(
 
     // Revision bump & single-SemVer-per-PR checks against git base
     if (base?.has(name)) {
-      const baseVersions = versionsOf(base.get(name)!, headings.changes) ?? [];
+      const baseVersions = versionsOf(base.get(name)!, changesCandidates) ?? [];
       const before = splitDoc(base.get(name)!).body.trim();
       const after = body.trim();
       if (before !== after) {

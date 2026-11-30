@@ -12,6 +12,7 @@ import {
   computeLineDiff,
   computeRfcMeta,
   countRfcTreeEntries,
+  detectConfig,
   extractRfcChanges,
   extractRfcHeaderFields,
   extractRfcVersionSnapshots,
@@ -446,4 +447,47 @@ test("catalog index, spec tree, markdown formatting, pagination, and search work
   const hits = searchRfcRecords(records, "module");
   assert.ok(hits.some((h) => h.record.href === "/rfcs/PRFC-0001-module"));
   assert.deepEqual(findRfcSearchMatchRanges("PRFC-0001 Module system", "module"), [{ start: 10, end: 16 }]);
+});
+
+test("zero-config tolerates English headings in zh docs and untouched legacy RFCs vs base", () => {
+  const enDoc = "# PRFC-0001 Module\n\n## Summary\n\nHi.\n\n## Invariants\n\n### Rule\n\n> Always.\n\n## Changes\n\n### v1.0.0\n\n- Init.\n";
+  const zhDocEnglishHeadings =
+    "# PRFC-0001 模块\n\n## 摘要\n\n你好。\n\n## Invariants\n\n### 规则\n\n> 总是。\n\n## Changes\n\n### v1.0.0\n\n- 初始。\n";
+  assert.deepEqual(
+    checkRfcs(
+      new Map([
+        ["PRFC-0001-module.md", enDoc],
+        ["PRFC-0001-module.zh.md", zhDocEnglishHeadings],
+      ]),
+      null,
+      { languages: ["en", "zh"], rfcs: { prefix: "PRFC" } },
+    ),
+    [],
+  );
+
+  // Untouched legacy RFC without ## Changes and with hand-kept `- RFC PR:` passes when present in base
+  const legacy = "# MMSP-RFC-0001 Process\n\n- RFC PR: [#1](https://github.com/org/repo/pull/1)\n\n## Summary\n\nLegacy.\n";
+  const base = new Map([["MMSP-RFC-0001-process.md", legacy]]);
+  assert.deepEqual(
+    checkRfcs(new Map([["MMSP-RFC-0001-process.md", legacy]]), base, {
+      languages: ["en"],
+      rfcs: { prefix: "MMSP-RFC" },
+    }),
+    [],
+  );
+
+  // Brand-new RFC with hand-kept `- RFC PR:` still fails
+  const newBad = new Map([
+    ["MMSP-RFC-0001-process.md", legacy],
+    ["MMSP-RFC-0002-new.md", legacy.replace("0001", "0002")],
+  ]);
+  const errs = checkRfcs(newBad, base, { languages: ["en"], rfcs: { prefix: "MMSP-RFC" } });
+  assert.ok(errs.some((e) => e.includes("kept by hand")));
+  assert.ok(errs.some((e) => e.includes("missing section ## Changes")));
+
+  // detectConfig on artspec repo itself infers rfcs, RFC, and bilingual en/zh
+  const detected = detectConfig(process.cwd() + "/../..");
+  assert.equal(detected.rfcs?.dir, "rfcs");
+  assert.equal(detected.rfcs?.prefix, "RFC");
+  assert.deepEqual(detected.languages, ["en", "zh"]);
 });
