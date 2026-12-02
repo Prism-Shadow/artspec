@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import type { RfcTreeNode } from "artspec/browser";
+import type { RfcStatusFilter, RfcTreeNode } from "artspec/browser";
 import { RfcIndex, type RfcIndexLabels } from "./RfcIndex.js";
 import { RfcShell, type RfcShellProps } from "./RfcShell.js";
 
@@ -15,6 +15,9 @@ export interface RfcIndexViewProps extends Omit<RfcShellProps, "children" | "act
   treeHeadingId?: string;
   treeLabels?: RfcIndexLabels;
   treeStorageKey?: string;
+  defaultStatusFilter?: RfcStatusFilter;
+  showStatusFilter?: boolean;
+  defaultExpandEditions?: boolean;
 }
 
 /** Complete drop-in RFC index page view: `RfcShell` + header + optional intro + Smartlog `RfcIndex` + optional tail. */
@@ -30,6 +33,9 @@ export function RfcIndexView({
   treeHeadingId,
   treeLabels,
   treeStorageKey,
+  defaultStatusFilter,
+  showStatusFilter,
+  defaultExpandEditions,
   renderLink,
   ...shellProps
 }: RfcIndexViewProps) {
@@ -53,6 +59,9 @@ export function RfcIndexView({
           headingId={treeHeadingId}
           labels={treeLabels}
           storageKey={treeStorageKey}
+          defaultStatusFilter={defaultStatusFilter}
+          showStatusFilter={showStatusFilter}
+          defaultExpandEditions={defaultExpandEditions}
           renderLink={renderLink}
         />
       </div>

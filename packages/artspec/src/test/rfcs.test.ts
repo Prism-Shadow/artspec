@@ -12,16 +12,22 @@ import {
   computeLineDiff,
   computeRfcMeta,
   countRfcTreeEntries,
+  countRfcTreeStatuses,
   detectConfig,
+  extractRfcCategory,
   extractRfcChanges,
   extractRfcHeaderFields,
   extractRfcVersionSnapshots,
+  filterRfcTreeByStatus,
   findForbiddenCodeLinks,
   findRfcSearchMatchRanges,
+  findUncategorizedRfcs,
   formatRfcTreeMarkdown,
   hasRfcPrChecklist,
   isMajorRfcVersion,
   isSemver,
+  refreshRfcPrStatusCache,
+  resolveConfig,
   rfcEntryOf,
   rfcLabelsFor,
   rfcPagerFor,
@@ -490,4 +496,239 @@ test("zero-config tolerates English headings in zh docs and untouched legacy RFC
   assert.equal(detected.rfcs?.dir, "rfcs");
   assert.equal(detected.rfcs?.prefix, "RFC");
   assert.deepEqual(detected.languages, ["en", "zh"]);
+});
+
+test("taxonomy header placement, strict checkRfcs enforcement, and status tree filtering", () => {
+  const taxonomy = [
+    {
+      key: "modules-and-plugins",
+      label: "Modules & Plugins",
+      children: [
+        {
+          key: "PRFC-0003-plugin",
+          rfcId: "PRFC-0003-plugin",
+        },
+      ],
+    },
+    {
+      key: "harness",
+      label: "Harness",
+      children: [
+        {
+          key: "agent",
+          label: "Agent",
+          children: [],
+        },
+      ],
+    },
+  ];
+
+  const pluginDoc = "# PRFC-0003 Plugin\n\n- Feature Name: `plugin`\n\n## Summary\n\nPlugin.\n\n## Changes\n\n### v1.0.0\n\n- Init.\n";
+  const featuresDoc = "# PRFC-0027 Plugin Features\n\n- Feature Name: `plugin-features`\n- Category: PRFC-0003\n\n## Summary\n\nFeatures.\n\n## Changes\n\n### v1.0.0\n\n- Init.\n";
+  const uncategorizedDoc = "# PRFC-0099 Unplaced\n\n- Feature Name: `unplaced`\n\n## Summary\n\nNo category.\n\n## Changes\n\n### v1.0.0\n\n- Init.\n";
+  const badCategoryDoc = "# PRFC-0098 Bad\n\n- Feature Name: `bad`\n- Category: Nonexistent Group\n\n## Summary\n\nBad.\n\n## Changes\n\n### v1.0.0\n\n- Init.\n";
+
+  assert.equal(extractRfcCategory(featuresDoc), "PRFC-0003");
+
+  // checkRfcs passes when RFCs are placed explicitly or via `- Category:`
+  assert.deepEqual(
+    checkRfcs(
+      new Map([
+        ["PRFC-0003-plugin.md", pluginDoc],
+        ["PRFC-0027-plugin-features.md", featuresDoc],
+      ]),
+      null,
+      { languages: ["en"], rfcs: { prefix: "PRFC" }, taxonomy },
+    ),
+    [],
+  );
+
+  // checkRfcs rejects uncategorized RFCs and unknown categories
+  const taxErrors = checkRfcs(
+    new Map([
+      ["PRFC-0003-plugin.md", pluginDoc],
+      ["PRFC-0099-unplaced.md", uncategorizedDoc],
+      ["PRFC-0098-bad.md", badCategoryDoc],
+    ]),
+    null,
+    { languages: ["en"], rfcs: { prefix: "PRFC" }, taxonomy },
+  );
+  assert.equal(taxErrors.length, 2);
+  assert.ok(taxErrors.some((e) => e.includes("PRFC-0099-unplaced.md") && e.includes("uncategorized RFC")));
+  assert.ok(taxErrors.some((e) => e.includes("PRFC-0098-bad.md") && e.includes('unknown Category "Nonexistent Group"')));
+
+  // Build tree with a landed RFC, a category-placed open child RFC, and a draft RFC placed into an empty group
+  const entries = buildRfcIndex(
+    { "rfcs/PRFC-0003-plugin.md": pluginDoc },
+    [
+      {
+        number: 1957,
+        title: "docs(rfcs): PRFC-0027",
+        url: "https://github.com/org/repo/pull/1957",
+        status: "open",
+        baseRefName: "main",
+        headRefOid: "sha-1957",
+        rfcs: [
+          {
+            id: "PRFC-0027-plugin-features",
+            number: "PRFC-0027",
+            title: "PRFC-0027 Plugin Features",
+            category: "PRFC-0003",
+          },
+        ],
+      },
+      {
+        number: 1982,
+        title: "docs(rfcs): PRFC-0042",
+        url: "https://github.com/org/repo/pull/1982",
+        status: "draft",
+        baseRefName: "main",
+        headRefOid: "sha-1982",
+        rfcs: [
+          {
+            id: "PRFC-0042-readonly-inspection-tools",
+            number: "PRFC-0042",
+            title: "PRFC-0042 Built-in Read-Only Workspace Inspection Tools",
+            category: "Harness / Agent",
+          },
+        ],
+      },
+    ],
+    { prefix: "PRFC" },
+  );
+
+  assert.deepEqual(findUncategorizedRfcs(entries, taxonomy), []);
+  const tree = buildRfcTreeFromSpec(entries, taxonomy, { disallowUncategorized: true });
+  const uiTree = toRfcIndexTree(tree, "en", { prefix: "PRFC" });
+
+  // PRFC-0027 is nested under Modules & Plugins -> PRFC-0003; PRFC-0042 materialized Harness -> Agent
+  assert.equal(uiTree[0]?.children?.[0]?.entry?.id, "PRFC-0003-plugin");
+  assert.equal(uiTree[0]?.children?.[0]?.children?.[0]?.entry?.id, "PRFC-0027-plugin-features");
+  assert.equal(uiTree[1]?.key, "harness");
+  assert.equal(uiTree[1]?.children?.[0]?.key, "agent");
+  assert.equal(uiTree[1]?.children?.[0]?.children?.[0]?.entry?.id, "PRFC-0042-readonly-inspection-tools");
+
+  // Status counts & filtering: "open" promotes PRFC-0027 into Modules & Plugins and keeps PRFC-0042 under Harness/Agent
+  assert.deepEqual(countRfcTreeStatuses(uiTree), { all: 3, merged: 1, open: 1, draft: 1 });
+  const mergedOnly = filterRfcTreeByStatus(uiTree, "merged");
+  assert.equal(mergedOnly.length, 1);
+  assert.equal(mergedOnly[0]?.key, "modules-and-plugins");
+  assert.equal(mergedOnly[0]?.children?.[0]?.children, undefined);
+
+  const openOnly = filterRfcTreeByStatus(uiTree, "open");
+  assert.equal(openOnly.length, 2);
+  assert.equal(openOnly[0]?.children?.[0]?.entry?.id, "PRFC-0027-plugin-features");
+  assert.equal(openOnly[1]?.children?.[0]?.children?.[0]?.entry?.id, "PRFC-0042-readonly-inspection-tools");
+
+  // disallowUncategorized throws when an unplaced RFC has no category
+  assert.throws(
+    () =>
+      buildRfcTreeFromSpec(
+        [
+          ...entries,
+          { id: "PRFC-0099-orphan", number: "PRFC-0099", title: "Orphan", status: "open" },
+        ],
+        taxonomy,
+        { disallowUncategorized: true },
+      ),
+    /Uncategorized RFC\(s\) are not allowed: PRFC-0099-orphan/,
+  );
+});
+
+test("refreshRfcPrStatusCache discovers unlabeled open and draft RFC PRs via paginated scan", () => {
+  const config = resolveConfig({
+    repo: "Prism-Shadow/penguin-harness",
+    languages: ["en", "zh"],
+    rfcs: { dir: "rfcs", prefix: "PRFC" },
+  });
+  const calls: string[] = [];
+  const graphql = (query: string): Record<string, unknown> => {
+    calls.push(query);
+    if (query.includes("b_0:")) {
+      return {
+        repository: {
+          b_0: { text: "# PRFC-0042 Inspection\n\n- Category: Harness / Agent\n\n## Changes\n\n### v1.0.0\n" },
+        },
+      };
+    }
+    if (query.includes('after: "cursor-1"')) {
+      return {
+        repository: {
+          pullRequests: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [
+              {
+                number: 1982,
+                title: "docs(rfcs): add PRFC-0042",
+                url: "https://github.com/Prism-Shadow/penguin-harness/pull/1982",
+                state: "OPEN",
+                isDraft: true,
+                baseRefName: "main",
+                headRefOid: "sha-1982",
+                createdAt: "2026-12-01T00:00:00Z",
+                mergedAt: null,
+                closedAt: null,
+                files: { nodes: [{ path: "rfcs/PRFC-0042-readonly-inspection-tools.md" }] },
+              },
+            ],
+          },
+        },
+      };
+    }
+    return {
+      repository: {
+        openPrs: { nodes: [] },
+        mergedPrs: { nodes: [] },
+        allOpenPrs: {
+          pageInfo: { hasNextPage: true, endCursor: "cursor-1" },
+          nodes: [
+            {
+              number: 2029,
+              title: "feat: non-rfc pr",
+              url: "https://github.com/Prism-Shadow/penguin-harness/pull/2029",
+              state: "OPEN",
+              isDraft: false,
+              baseRefName: "main",
+              headRefOid: "sha-2029",
+              createdAt: "2026-12-02T00:00:00Z",
+              mergedAt: null,
+              closedAt: null,
+              files: { nodes: [{ path: "packages/core/src/index.ts" }] },
+            },
+          ],
+        },
+      },
+    };
+  };
+
+  const { cache, fetched } = refreshRfcPrStatusCache({
+    config,
+    cache: {
+      updatedAt: "2026-11-01T00:00:00.000Z",
+      prs: [
+        {
+          number: 1228,
+          title: "landed",
+          url: "https://github.com/Prism-Shadow/penguin-harness/pull/1228",
+          status: "merged",
+          baseRefName: "main",
+          headRefOid: "sha-1228",
+          createdAt: "2026-10-19T00:00:00Z",
+          mergedAt: "2026-10-23T00:00:00Z",
+          closedAt: "2026-10-23T00:00:00Z",
+          rfcs: [{ id: "PRFC-0001-module", number: "PRFC-0001", title: "PRFC-0001 Module", version: "v1.0.0" }],
+        },
+      ],
+    },
+    force: true,
+    graphql,
+  });
+
+  assert.equal(fetched, true);
+  assert.equal(calls.length, 3);
+  const draft = cache.prs.find((p) => p.number === 1982);
+  assert.ok(draft, "unlabeled draft PR #1982 should be discovered");
+  assert.equal(draft.status, "draft");
+  assert.equal(draft.rfcs[0]?.category, "Harness / Agent");
+  assert.equal(cache.prs.find((p) => p.number === 2029), undefined, "non-RFC PRs must be ignored");
 });

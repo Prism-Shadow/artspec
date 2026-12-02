@@ -51,5 +51,5 @@ jobs:
           elif [ -x "node_modules/.bin/artspec" ]; then
             ./node_modules/.bin/artspec check-rfcs --base "origin/${BASE_REF}" "${EXTRA_ARGS[@]}"
           else
-            npx --yes https://github.com/Prism-Shadow/artspec/releases/download/v0.2.2/artspec-0.2.2.tgz check-rfcs --base "origin/${BASE_REF}" "${EXTRA_ARGS[@]}"
+            npx --yes https://github.com/Prism-Shadow/artspec/releases/download/v0.2.3/artspec-0.2.3.tgz check-rfcs --base "origin/${BASE_REF}" "${EXTRA_ARGS[@]}"
           fi

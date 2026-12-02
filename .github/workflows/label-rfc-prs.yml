@@ -12,23 +12,17 @@ on:
   pull_request_target:
     types: [opened, reopened, synchronize, ready_for_review]
 
-permissions:
-  contents: read
-  issues: write
-  pull-requests: write
-
-concurrency:
-  group: label-rfc-prs-${{ inputs.pr-number || github.event.pull_request.number }}
-  cancel-in-progress: true
-
 jobs:
   label:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
-          sparse-checkout: |
-            artspec.config.json
+          fetch-depth: 1
 
       - uses: actions/setup-node@v5
         with:
@@ -39,4 +33,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ inputs.pr-number || github.event.pull_request.number }}
-        run: npx --yes https://github.com/Prism-Shadow/artspec/releases/download/v0.2.2/artspec-0.2.2.tgz label-pr "${PR_NUMBER}" --repo "${{ github.repository }}"
+        run: |
+          if [ -f "packages/artspec/dist/cli.js" ]; then
+            node packages/artspec/dist/cli.js label-pr "${PR_NUMBER}" --repo "${{ github.repository }}"
+          elif [ -x "node_modules/.bin/artspec" ]; then
+            ./node_modules/.bin/artspec label-pr "${PR_NUMBER}" --repo "${{ github.repository }}"
+          else
+            npx --yes https://github.com/Prism-Shadow/artspec/releases/download/v0.2.3/artspec-0.2.3.tgz label-pr "${PR_NUMBER}" --repo "${{ github.repository }}"
+          fi

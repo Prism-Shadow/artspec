@@ -1,6 +1,6 @@
 {
   "name": "@artspec/ui-react",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "Lightweight React components for ArtificialSpectrum (artspec) RFC metadata, PR stack index, and zero-conflict changelogs.",
   "license": "Apache-2.0",
   "type": "module",

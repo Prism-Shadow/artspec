@@ -2,7 +2,10 @@ import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react
 import {
   collapsibleRfcTreeKeys,
   countRfcTreeEntries,
+  countRfcTreeStatuses,
+  filterRfcTreeByStatus,
   type RfcIndexRow,
+  type RfcStatusFilter,
   type RfcTreeNode,
 } from "artspec/browser";
 import { RfcPrBadge, RfcPrStatusIcon } from "./RfcPrBadge.js";
@@ -21,6 +24,11 @@ export interface RfcIndexLabels {
   collapseAll?: string;
   expandNode?: (name: string) => string;
   collapseNode?: (name: string) => string;
+  filterAll?: string;
+  filterMerged?: string;
+  filterOpen?: string;
+  openRevisions?: (count: number) => string;
+  draftBadge?: string;
 }
 
 export interface RfcIndexProps {
@@ -31,6 +39,12 @@ export interface RfcIndexProps {
   labels?: RfcIndexLabels;
   /** Optional localStorage key for persisting collapsed node keys. */
   storageKey?: string;
+  /** Initial lifecycle filter (`"all"`, `"merged"`, or `"open"`). Defaults to `"all"`. */
+  defaultStatusFilter?: RfcStatusFilter;
+  /** Show the status filter segmented control when both merged and open/draft RFCs exist. Defaults to `true`. */
+  showStatusFilter?: boolean;
+  /** Expand open revision PR rows under merged RFCs by default. Defaults to `false` (tucked into expandable row pills). */
+  defaultExpandEditions?: boolean;
   /** Custom link renderer for client-side routers (e.g. React Router `<Link>`). */
   renderLink?: RfcLinkRenderer;
   className?: string;
@@ -46,6 +60,8 @@ interface FlatTreeRow {
   isCollapsed: boolean;
   descendantCount: number;
   hiddenChildCount: number;
+  editionCount: number;
+  editionsExpanded: boolean;
 }
 
 function defaultRenderLink({
@@ -65,15 +81,22 @@ function defaultRenderLink({
 function flattenRfcTree(
   roots: readonly RfcTreeNode[],
   collapsed: ReadonlySet<string>,
+  expandedEditions: ReadonlySet<string>,
 ): FlatTreeRow[] {
   const rows: FlatTreeRow[] = [];
   const visit = (node: RfcTreeNode, depth: number, parentRowIndex: number | null): number => {
-    const children = node.children ?? [];
-    const hasChildren = children.length > 0;
-    const isCollapsed = hasChildren && collapsed.has(node.key);
-    const visibleChildren = isCollapsed ? [] : children;
-    const descendantCount = hasChildren ? countRfcTreeEntries(node) : 0;
-    const hiddenChildCount = children.length;
+    const allChildren = node.children ?? [];
+    const editionChildren = allChildren.filter((c) => Boolean(c.editionPr));
+    const structuralChildren = allChildren.filter((c) => !c.editionPr);
+    const hasStructuralChildren = structuralChildren.length > 0;
+    const editionsExpanded = editionChildren.length > 0 && expandedEditions.has(node.key);
+    const hasChildren = hasStructuralChildren;
+    const isCollapsed = hasStructuralChildren && collapsed.has(node.key);
+    const visibleChildren = isCollapsed
+      ? []
+      : [...(editionsExpanded ? editionChildren : []), ...structuralChildren];
+    const descendantCount = hasStructuralChildren ? countRfcTreeEntries(node) : 0;
+    const hiddenChildCount = structuralChildren.length;
     const rowIndex = rows.length;
     const childRowIndices: number[] = [];
 
@@ -87,6 +110,8 @@ function flattenRfcTree(
       isCollapsed,
       descendantCount,
       hiddenChildCount,
+      editionCount: editionChildren.length,
+      editionsExpanded,
     });
 
     for (const child of visibleChildren) {
@@ -185,10 +210,40 @@ function EntryLink({
   );
 }
 
+function collectEditionOwnerKeys(nodes: readonly RfcTreeNode[]): string[] {
+  const keys: string[] = [];
+  const walk = (list: readonly RfcTreeNode[]) => {
+    for (const node of list) {
+      if (node.children?.some((c) => Boolean(c.editionPr))) {
+        keys.push(node.key);
+      }
+      if (node.children?.length) walk(node.children);
+    }
+  };
+  walk(nodes);
+  return keys;
+}
+
+function collectStructuralCollapsibleKeys(nodes: readonly RfcTreeNode[]): string[] {
+  const keys: string[] = [];
+  const walk = (list: readonly RfcTreeNode[]) => {
+    for (const node of list) {
+      const structural = (node.children ?? []).filter((c) => !c.editionPr);
+      if (structural.length > 0) {
+        keys.push(node.key);
+        walk(structural);
+      }
+    }
+  };
+  walk(nodes);
+  return keys;
+}
+
 /**
  * Collapsible Smartlog PR Stack Graph tree view for RFC indices:
  * continuous SVG cubic-bezier branches, 360-degree node halos, hover/focus lineage
- * highlighting, nested open revision PR edition branches, and persistent collapse state.
+ * highlighting, lifecycle status filtering, collapsible open revision PR pills,
+ * and persistent collapse state.
  */
 export function RfcIndex({
   tree,
@@ -197,13 +252,39 @@ export function RfcIndex({
   headingId = "all-rfcs",
   labels = {},
   storageKey,
+  defaultStatusFilter = "all",
+  showStatusFilter = true,
+  defaultExpandEditions = false,
   renderLink = defaultRenderLink,
   className = "",
 }: RfcIndexProps) {
-  const collapsibleKeys = useMemo(() => collapsibleRfcTreeKeys(tree), [tree]);
-  const validKeysSet = useMemo(() => new Set(collapsibleKeys), [collapsibleKeys]);
+  const statusCounts = useMemo(() => countRfcTreeStatuses(tree), [tree]);
+  const openAndDraftCount = statusCounts.open + statusCounts.draft;
+  const hasMultipleBuckets = statusCounts.merged > 0 && openAndDraftCount > 0;
+  const initialFilter: RfcStatusFilter =
+    defaultStatusFilter === "merged" && statusCounts.merged === 0
+      ? "all"
+      : defaultStatusFilter === "open" && openAndDraftCount === 0
+        ? "all"
+        : defaultStatusFilter;
+
+  const [statusFilter, setStatusFilter] = useState<RfcStatusFilter>(initialFilter);
+  const visibleTree = useMemo(
+    () => filterRfcTreeByStatus(tree, statusFilter),
+    [tree, statusFilter],
+  );
+
+  const allTreeCollapsibleKeys = useMemo(() => collapsibleRfcTreeKeys(tree), [tree]);
+  const validKeysSet = useMemo(() => new Set(allTreeCollapsibleKeys), [allTreeCollapsibleKeys]);
+  const visibleCollapsibleKeys = useMemo(
+    () => collectStructuralCollapsibleKeys(visibleTree),
+    [visibleTree],
+  );
   const [collapsed, setCollapsed] = useState<Set<string>>(() =>
     readCollapsed(storageKey, validKeysSet),
+  );
+  const [expandedEditions, setExpandedEditions] = useState<Set<string>>(() =>
+    defaultExpandEditions ? new Set(collectEditionOwnerKeys(tree)) : new Set(),
   );
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
   const [focusedKey, setFocusedKey] = useState<string | null>(null);
@@ -222,10 +303,34 @@ export function RfcIndex({
     });
   }, []);
 
-  const expandAll = useCallback(() => setCollapsed(new Set()), []);
-  const collapseAll = useCallback(() => setCollapsed(new Set(collapsibleKeys)), [collapsibleKeys]);
+  const toggleEditions = useCallback((key: string) => {
+    setExpandedEditions((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) {
+        next.delete(key);
+      } else {
+        next.add(key);
+        setCollapsed((c) => {
+          if (!c.has(key)) return c;
+          const nextC = new Set(c);
+          nextC.delete(key);
+          return nextC;
+        });
+      }
+      return next;
+    });
+  }, []);
 
-  const rows = useMemo(() => flattenRfcTree(tree, collapsed), [tree, collapsed]);
+  const expandAll = useCallback(() => setCollapsed(new Set()), []);
+  const collapseAll = useCallback(
+    () => setCollapsed(new Set(visibleCollapsibleKeys)),
+    [visibleCollapsibleKeys],
+  );
+
+  const rows = useMemo(
+    () => flattenRfcTree(visibleTree, collapsed, expandedEditions),
+    [visibleTree, collapsed, expandedEditions],
+  );
   const activeKey =
     activeSource === "focus" ? (focusedKey ?? hoveredKey) : (hoveredKey ?? focusedKey);
 
@@ -237,6 +342,14 @@ export function RfcIndex({
   const lCollapseNode =
     labels.collapseNode ??
     ((name: string) => (locale === "zh" ? `折叠 ${name}` : `Collapse ${name}`));
+  const lFilterMerged = labels.filterMerged ?? (locale === "zh" ? "已合并" : "Merged");
+  const lFilterOpen = labels.filterOpen ?? (locale === "zh" ? "进行中 / 草稿" : "Open & Draft");
+  const lFilterAll = labels.filterAll ?? (locale === "zh" ? "全部" : "All");
+  const lOpenRevisions =
+    labels.openRevisions ??
+    ((count: number) =>
+      locale === "zh" ? `${count} 个修订 PR` : `${count} open ${count === 1 ? "PR" : "PRs"}`);
+  const lDraftBadge = labels.draftBadge ?? (locale === "zh" ? "草稿" : "Draft");
 
   const CELL = 24;
   const PAD_L = 12;
@@ -289,18 +402,77 @@ export function RfcIndex({
         ? "text-emerald-500 dark:text-emerald-400"
         : "text-slate-600 dark:text-slate-300";
 
-  const allCollapsed = collapsibleKeys.length > 0 && collapsed.size >= collapsibleKeys.length;
+  const allCollapsed =
+    visibleCollapsibleKeys.length > 0 &&
+    visibleCollapsibleKeys.every((k) => collapsed.has(k));
+
+  const filterTabs: { id: RfcStatusFilter; label: string; count: number; dotCls?: string }[] = [
+    {
+      id: "merged",
+      label: lFilterMerged,
+      count: statusCounts.merged,
+      dotCls: "bg-violet-600 dark:bg-violet-400",
+    },
+    {
+      id: "open",
+      label: lFilterOpen,
+      count: openAndDraftCount,
+      dotCls: "bg-emerald-500 dark:bg-emerald-400",
+    },
+    {
+      id: "all",
+      label: lFilterAll,
+      count: statusCounts.all,
+    },
+  ];
 
   return (
     <section className={`artspec-rfc-index ${className}`.trim()}>
-      <div className="mb-4 flex flex-wrap items-baseline justify-between gap-3">
-        <h2
-          id={headingId}
-          className="text-xl font-semibold tracking-tight text-gray-900 dark:text-gray-100"
-        >
-          {lHeading}
-        </h2>
-        {collapsibleKeys.length > 0 ? (
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <h2
+            id={headingId}
+            className="text-xl font-semibold tracking-tight text-gray-900 dark:text-gray-100"
+          >
+            {lHeading}
+          </h2>
+          {showStatusFilter && hasMultipleBuckets ? (
+            <div
+              role="group"
+              aria-label={lHeading}
+              className="inline-flex items-center rounded-lg border border-gray-200 bg-gray-50/80 p-0.5 text-xs dark:border-gray-800 dark:bg-gray-900/70"
+            >
+              {filterTabs.map((tab) => {
+                const active = statusFilter === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    aria-pressed={active}
+                    onClick={() => setStatusFilter(tab.id)}
+                    className={`inline-flex cursor-pointer items-center gap-1.5 rounded-md px-2.5 py-1 transition-colors ${
+                      active
+                        ? "bg-white font-medium text-gray-900 shadow-xs dark:bg-gray-800 dark:text-gray-100"
+                        : "text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100"
+                    }`}
+                  >
+                    {tab.dotCls ? (
+                      <span
+                        aria-hidden="true"
+                        className={`h-1.5 w-1.5 rounded-full ${tab.dotCls}`}
+                      />
+                    ) : null}
+                    <span>{tab.label}</span>
+                    <span className="font-mono text-[11px] tabular-nums text-gray-400 dark:text-gray-500">
+                      {tab.count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+        </div>
+        {visibleCollapsibleKeys.length > 0 ? (
           <div className="flex items-center gap-2 text-xs">
             <button
               type="button"
@@ -518,6 +690,7 @@ export function RfcIndex({
                 cy={cy}
                 r={isHovered ? 4.5 : 4}
                 strokeWidth={1.75}
+                strokeDasharray="2.2 1.5"
                 className="fill-white stroke-slate-400 dark:fill-gray-950 dark:stroke-slate-500"
               />
             );
@@ -534,6 +707,8 @@ export function RfcIndex({
               isCollapsed,
               descendantCount,
               hiddenChildCount,
+              editionCount,
+              editionsExpanded,
             } = row;
             const isHovered = hoveredIdx === rowIndex;
             const cx = xOf(depth);
@@ -541,6 +716,7 @@ export function RfcIndex({
             const entry = node.entry;
             const editionPr = node.editionPr;
             const name = nodeAccessibleName(node);
+            const isGroupRow = !entry && !editionPr;
 
             return (
               <li
@@ -568,9 +744,12 @@ export function RfcIndex({
                   <button
                     type="button"
                     tabIndex={-1}
+                    aria-hidden={isGroupRow || undefined}
                     onClick={() => toggleNode(node.key)}
                     aria-expanded={!isCollapsed}
-                    aria-label={isCollapsed ? lExpandNode(name) : lCollapseNode(name)}
+                    aria-label={
+                      isGroupRow ? undefined : isCollapsed ? lExpandNode(name) : lCollapseNode(name)
+                    }
                     style={{ left: `${cx - 10}px`, top: `${MID - 10}px` }}
                     className="absolute z-20 h-5 w-5 cursor-pointer rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
                   />
@@ -617,6 +796,26 @@ export function RfcIndex({
                     ) : (
                       <>
                         <EntryLink entry={entry} renderLink={renderLink} />
+                        {entry.status === "draft" ? (
+                          <span className="shrink-0 rounded-full border border-gray-200 bg-gray-50 px-1.5 py-0.5 font-mono text-[10px] leading-none text-gray-500 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-400">
+                            {lDraftBadge}
+                          </span>
+                        ) : null}
+                        {editionCount > 0 ? (
+                          <button
+                            type="button"
+                            onClick={() => toggleEditions(node.key)}
+                            aria-expanded={editionsExpanded}
+                            className={`inline-flex shrink-0 cursor-pointer items-center gap-1 rounded-full border px-1.5 py-0.5 font-mono text-[11px] leading-none tabular-nums transition-colors ${
+                              editionsExpanded
+                                ? "border-emerald-300 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                                : "border-gray-200 bg-gray-50 text-gray-600 hover:border-gray-300 hover:text-gray-900 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-400 dark:hover:border-gray-700 dark:hover:text-gray-200"
+                            }`}
+                          >
+                            <span>{editionsExpanded ? "−" : "+"}</span>
+                            <span>{lOpenRevisions(editionCount)}</span>
+                          </button>
+                        ) : null}
                         {hasChildren && isCollapsed ? (
                           <button
                             type="button"

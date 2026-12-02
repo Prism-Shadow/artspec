@@ -4,7 +4,14 @@ import { dirname, isAbsolute, join } from "node:path";
 import type { ArtspecConfig } from "../config.js";
 import { DEFAULT_CONFIG, parseRepoSlug } from "../config.js";
 import { buildRfcPathRegex, rfcLabelsFor } from "./labels.js";
-import { extractH1Title, rfcDocVersion, type RfcPrDocRef, type RfcPrRecord, type RfcStatus } from "./meta.js";
+import {
+  extractH1Title,
+  extractRfcCategory,
+  rfcDocVersion,
+  type RfcPrDocRef,
+  type RfcPrRecord,
+  type RfcStatus,
+} from "./meta.js";
 
 export const MAX_AGE_MS = 24 * 60 * 60 * 1000;
 
@@ -66,34 +73,53 @@ interface RawPrNode {
   files?: { nodes?: { path?: string }[] };
 }
 
+const BLOB_BATCH_SIZE = 40;
+const OPEN_PR_SCAN_PAGE_SIZE = 30;
+const OPEN_PR_SCAN_MAX_PAGES = 30;
+
 function fetchBlobMetadata(
   owner: string,
   name: string,
   items: { key: string; oid: string; path: string }[],
   changesHeadings: readonly string[],
   graphql: GraphqlRunner,
-): Map<string, { title?: string; version?: string; raw?: string }> {
-  if (items.length === 0) return new Map();
-  const aliases = items
-    .map(
-      (item, idx) =>
-        `b_${idx}: object(expression: ${JSON.stringify(`${item.oid}:${item.path}`)}) { ... on Blob { text } }`,
-    )
-    .join("\n    ");
-  const query = `{
+): Map<string, { title?: string; version?: string; category?: string; raw?: string }> {
+  const result = new Map<
+    string,
+    { title?: string; version?: string; category?: string; raw?: string }
+  >();
+  if (items.length === 0) return result;
+
+  for (let start = 0; start < items.length; start += BLOB_BATCH_SIZE) {
+    const batch = items.slice(start, start + BLOB_BATCH_SIZE);
+    const aliases = batch
+      .map(
+        (item, idx) =>
+          `b_${idx}: object(expression: ${JSON.stringify(`${item.oid}:${item.path}`)}) { ... on Blob { text } }`,
+      )
+      .join("\n    ");
+    const query = `{
   repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(name)}) {
     ${aliases}
   }
 }`;
-  const data = graphql(query);
-  const repo = (data.repository ?? {}) as Record<string, { text?: string } | undefined>;
-  const result = new Map<string, { title?: string; version?: string; raw?: string }>();
-  items.forEach((item, idx) => {
-    const text = repo[`b_${idx}`]?.text;
-    const h1 = extractH1Title(text);
-    const version = text ? rfcDocVersion(text, changesHeadings) : undefined;
-    if (h1 || version || text) result.set(item.key, { title: h1, version, ...(text ? { raw: text } : {}) });
-  });
+    const data = graphql(query);
+    const repo = (data.repository ?? {}) as Record<string, { text?: string } | undefined>;
+    batch.forEach((item, idx) => {
+      const text = repo[`b_${idx}`]?.text;
+      const h1 = extractH1Title(text);
+      const version = text ? rfcDocVersion(text, changesHeadings) : undefined;
+      const category = extractRfcCategory(text);
+      if (h1 || version || category || text) {
+        result.set(item.key, {
+          title: h1,
+          version,
+          ...(category ? { category } : {}),
+          ...(text ? { raw: text } : {}),
+        });
+      }
+    });
+  }
   return result;
 }
 
@@ -188,6 +214,7 @@ export function hydratePrRecords(
           override?.title ?? enMeta?.title ?? `${number} ${id.replace(new RegExp(`^${number}-`), "")}`;
         const titleZh = override?.titleZh ?? zhMeta?.title;
         const version = enMeta?.version ?? zhMeta?.version;
+        const category = enMeta?.category ?? zhMeta?.category;
         const isOpenOrDraft = record.status === "open" || record.status === "draft";
         return {
           id,
@@ -195,6 +222,7 @@ export function hydratePrRecords(
           title,
           ...(titleZh ? { titleZh } : {}),
           ...(version ? { version } : {}),
+          ...(category ? { category } : {}),
           ...(isOpenOrDraft && enMeta?.raw ? { raw: enMeta.raw } : {}),
           ...(isOpenOrDraft && zhMeta?.raw ? { rawZh: zhMeta.raw } : {}),
         };
@@ -202,6 +230,60 @@ export function hydratePrRecords(
       return { ...record, rfcs };
     })
     .sort((a, b) => a.number - b.number);
+}
+
+interface PrConnection {
+  pageInfo?: { hasNextPage?: boolean; endCursor?: string | null };
+  nodes?: RawPrNode[];
+}
+
+function prTouchesRfc(node: RawPrNode | undefined, pathRe: RegExp): boolean {
+  return (node?.files?.nodes ?? []).some((f) => typeof f.path === "string" && pathRe.test(f.path));
+}
+
+function scanOpenRfcPrNodes(
+  slug: { owner: string; name: string },
+  pathRe: RegExp,
+  graphql: GraphqlRunner,
+  firstPage?: PrConnection,
+): RawPrNode[] {
+  const matched: RawPrNode[] = [];
+  const collect = (nodes: readonly RawPrNode[] | undefined) => {
+    for (const node of nodes ?? []) {
+      if (node?.number && prTouchesRfc(node, pathRe)) {
+        matched.push(node);
+      }
+    }
+  };
+
+  let cursor: string | null = null;
+  let startPage = 0;
+  if (firstPage) {
+    collect(firstPage.nodes);
+    if (!firstPage.pageInfo?.hasNextPage || !firstPage.pageInfo.endCursor) {
+      return matched;
+    }
+    cursor = firstPage.pageInfo.endCursor;
+    startPage = 1;
+  }
+
+  for (let page = startPage; page < OPEN_PR_SCAN_MAX_PAGES; page += 1) {
+    const after = cursor ? `, after: ${JSON.stringify(cursor)}` : "";
+    const query = `{
+  repository(owner: ${JSON.stringify(slug.owner)}, name: ${JSON.stringify(slug.name)}) {
+    pullRequests(states: [OPEN], first: ${OPEN_PR_SCAN_PAGE_SIZE}, orderBy: {field: UPDATED_AT, direction: DESC}${after}) {
+      pageInfo { hasNextPage endCursor }
+      nodes { ${PR_FIELDS} }
+    }
+  }
+}`;
+    const data = graphql(query);
+    const conn = (data.repository as { pullRequests?: PrConnection } | undefined)?.pullRequests;
+    collect(conn?.nodes);
+    if (!conn?.pageInfo?.hasNextPage || !conn.pageInfo.endCursor) break;
+    cursor = conn.pageInfo.endCursor;
+  }
+  return matched;
 }
 
 export function refreshRfcPrStatusCache({
@@ -235,30 +317,40 @@ export function refreshRfcPrStatusCache({
   const existingPrs = hasCache ? cache!.prs : [];
   const cachedByNumber = new Map(existingPrs.map((p) => [p.number, p]));
   const label = config.rfcs.label;
+  const pathRe = buildRfcPathRegex(config.rfcs, config.languages);
 
   if (!hasCache || seedAll) {
-    const nodes: RawPrNode[] = [];
+    const byNumber = new Map<number, RawPrNode>();
     let cursor: string | null = null;
     for (let page = 0; page < 50; page += 1) {
       const after = cursor ? `, after: ${JSON.stringify(cursor)}` : "";
       const query = `{
   repository(owner: ${JSON.stringify(slug.owner)}, name: ${JSON.stringify(slug.name)}) {
-    pullRequests(states: [OPEN, MERGED, CLOSED], labels: [${JSON.stringify(label)}], first: 100, orderBy: {field: CREATED_AT, direction: ASC}${after}) {
+    pullRequests(states: [OPEN, MERGED, CLOSED], labels: [${JSON.stringify(label)}], first: 50, orderBy: {field: CREATED_AT, direction: ASC}${after}) {
       pageInfo { hasNextPage endCursor }
       nodes { ${PR_FIELDS} }
     }
   }
 }`;
       const data = graphql(query);
-      const repo = data.repository as {
-        pullRequests?: { pageInfo?: { hasNextPage?: boolean; endCursor?: string }; nodes?: RawPrNode[] };
-      } | undefined;
-      const conn = repo?.pullRequests;
-      nodes.push(...(conn?.nodes ?? []));
+      const conn = (data.repository as { pullRequests?: PrConnection } | undefined)?.pullRequests;
+      for (const node of conn?.nodes ?? []) {
+        if (node?.number) byNumber.set(node.number, node);
+      }
       if (!conn?.pageInfo?.hasNextPage) break;
       cursor = conn.pageInfo.endCursor ?? null;
     }
-    const prs = hydratePrRecords(nodes, cachedByNumber, config, graphql);
+    // Also discover open/draft PRs touching RFC files even when the RFC label has not been applied.
+    try {
+      for (const node of scanOpenRfcPrNodes(slug, pathRe, graphql)) {
+        if (node.number && !byNumber.has(node.number)) {
+          byNumber.set(node.number, node);
+        }
+      }
+    } catch {
+      // Keep labeled PR results if the supplementary open-PR scan fails (e.g. partial mocks or transient API limits).
+    }
+    const prs = hydratePrRecords([...byNumber.values()], cachedByNumber, config, graphql);
     return { cache: { updatedAt: new Date(now).toISOString(), prs }, fetched: true };
   }
 
@@ -279,10 +371,14 @@ export function refreshRfcPrStatusCache({
 
   const query = `{
   repository(owner: ${JSON.stringify(slug.owner)}, name: ${JSON.stringify(slug.name)}) {
-    openPrs: pullRequests(states: [OPEN], labels: [${JSON.stringify(label)}], first: 100, orderBy: {field: CREATED_AT, direction: ASC}) {
+    openPrs: pullRequests(states: [OPEN], labels: [${JSON.stringify(label)}], first: 50, orderBy: {field: UPDATED_AT, direction: DESC}) {
       nodes { ${PR_FIELDS} }
     }
-    mergedPrs: pullRequests(states: [MERGED], labels: [${JSON.stringify(label)}], first: 100, orderBy: {field: CREATED_AT, direction: ASC}) {
+    mergedPrs: pullRequests(states: [MERGED], labels: [${JSON.stringify(label)}], first: 50, orderBy: {field: UPDATED_AT, direction: DESC}) {
+      nodes { ${PR_FIELDS} }
+    }
+    allOpenPrs: pullRequests(states: [OPEN], first: ${OPEN_PR_SCAN_PAGE_SIZE}, orderBy: {field: UPDATED_AT, direction: DESC}) {
+      pageInfo { hasNextPage endCursor }
       nodes { ${PR_FIELDS} }
     }
     ${trackedAliases}
@@ -293,10 +389,10 @@ export function refreshRfcPrStatusCache({
   const repo = (data.repository ?? {}) as Record<string, unknown>;
   const byNumber = new Map<number, RawPrNode>();
 
-  for (const node of ((repo.openPrs as { nodes?: RawPrNode[] } | undefined)?.nodes ?? [])) {
+  for (const node of ((repo.openPrs as PrConnection | undefined)?.nodes ?? [])) {
     if (node?.number && !immutableNumbers.has(node.number)) byNumber.set(node.number, node);
   }
-  for (const node of ((repo.mergedPrs as { nodes?: RawPrNode[] } | undefined)?.nodes ?? [])) {
+  for (const node of ((repo.mergedPrs as PrConnection | undefined)?.nodes ?? [])) {
     if (node?.number && !immutableNumbers.has(node.number) && !byNumber.has(node.number)) {
       byNumber.set(node.number, node);
     }
@@ -305,6 +401,18 @@ export function refreshRfcPrStatusCache({
     const node = repo[`pr_${p.number}`] as RawPrNode | undefined;
     if (node?.number && !byNumber.has(node.number) && !immutableNumbers.has(node.number)) {
       byNumber.set(node.number, node);
+    }
+  }
+  const firstOpenPage = repo.allOpenPrs as PrConnection | undefined;
+  if (firstOpenPage) {
+    try {
+      for (const node of scanOpenRfcPrNodes(slug, pathRe, graphql, firstOpenPage)) {
+        if (node.number && !immutableNumbers.has(node.number) && !byNumber.has(node.number)) {
+          byNumber.set(node.number, node);
+        }
+      }
+    } catch {
+      // Keep primary incremental results if follow-up pagination fails.
     }
   }
 

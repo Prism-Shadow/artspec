@@ -4,6 +4,12 @@ import { join } from "node:path";
 import type { ArtspecConfig, RfcConfig } from "../config.js";
 import { DEFAULT_CONFIG } from "../config.js";
 import { compareSemver, isSemver } from "../semver.js";
+import {
+  listTaxonomyGroupPaths,
+  resolveTaxonomyCategory,
+  type RfcTreeSpec,
+} from "./catalog.js";
+import { extractRfcCategory } from "./meta.js";
 
 const FORBIDDEN_HEADER_LINES = [
   /^\s*-\s*(?:PRFC PR|RFC PR|Implementation PR|Updated by)\s*[:：]/i,
@@ -218,6 +224,8 @@ export interface CheckRfcsOptions {
   languages?: readonly string[];
   /** Optional pull-request description text; when provided on an RFC-touching PR, verifies the checked `artspec-rfcs` box. */
   prBody?: string;
+  /** Optional taxonomy specification (`<rfcs.dir>/taxonomy.json`); when provided, uncategorized RFCs fail validation. */
+  taxonomy?: readonly RfcTreeSpec[];
 }
 
 /**
@@ -249,6 +257,7 @@ export function checkRfcs(
   const anyDoc = new RegExp(`^${escapeRe(rfcs.prefix)}-`);
   const numbers = new Map<string, string[]>();
   const invariantsPresent = new Map<string, Map<string, boolean>>();
+  const primaryDocs = new Map<string, { name: string; text: string }>();
   let anyRfcTouched = false;
 
   for (const [name, text] of [...files].sort(([a], [b]) => a.localeCompare(b))) {
@@ -276,6 +285,7 @@ export function checkRfcs(
 
     // Check counterpart existence across all configured languages
     if (isPrimary) {
+      primaryDocs.set(baseName, { name, text });
       const slugs = numbers.get(num) ?? [];
       slugs.push(name);
       numbers.set(num, slugs);
@@ -445,6 +455,43 @@ export function checkRfcs(
     }
   }
 
+  // Strict taxonomy check (when `<rfcs.dir>/taxonomy.json` is provided)
+  const taxonomy = "taxonomy" in options ? options.taxonomy : undefined;
+  if (taxonomy && taxonomy.length > 0) {
+    const explicitIds = new Set<string>();
+    const collectExplicit = (nodes: readonly RfcTreeSpec[]) => {
+      for (const node of nodes) {
+        if (node.rfcId) explicitIds.add(node.rfcId);
+        if (node.children?.length) collectExplicit(node.children);
+      }
+    };
+    collectExplicit(taxonomy);
+    const allPrimaryIds = new Set(primaryDocs.keys());
+    const validGroups = listTaxonomyGroupPaths(taxonomy);
+    const groupHint =
+      validGroups.length > 0
+        ? ` (valid groups: ${validGroups.join(", ")}, or a parent ${rfcs.prefix}-NNNN)`
+        : "";
+
+    for (const [baseName, { name, text }] of primaryDocs) {
+      const declaredCategory = extractRfcCategory(text);
+      if (declaredCategory) {
+        const resolved = resolveTaxonomyCategory(declaredCategory, taxonomy, allPrimaryIds);
+        if (!resolved || resolved === baseName) {
+          errors.push(
+            `${name}: unknown Category "${declaredCategory}"${groupHint}`,
+          );
+        }
+        continue;
+      }
+      if (!explicitIds.has(baseName)) {
+        errors.push(
+          `${name}: uncategorized RFC — add "- Category: <group or parent RFC>" to the header${groupHint} or register it in ${rfcs.dir}/taxonomy.json`,
+        );
+      }
+    }
+  }
+
   // PR description attestation checklist (when prBody is supplied and any RFC file was touched)
   const prBody = "prBody" in options ? options.prBody : undefined;
   if (typeof prBody === "string" && rfcs.requirePrChecklist && anyRfcTouched) {
@@ -489,4 +536,15 @@ export function readLocalRfcFiles(rootDir: string, dir = "rfcs"): Map<string, st
     }
   }
   return files;
+}
+
+/** Read `<rootDir>/<dir>/taxonomy.json` when present; returns `null` when absent. */
+export function readLocalTaxonomy(rootDir: string, dir = "rfcs"): RfcTreeSpec[] | null {
+  const file = join(rootDir, dir, "taxonomy.json");
+  if (!existsSync(file)) return null;
+  const parsed: unknown = JSON.parse(readFileSync(file, "utf8"));
+  if (!Array.isArray(parsed)) {
+    throw new Error(`${dir}/taxonomy.json must export a JSON array of taxonomy nodes`);
+  }
+  return parsed as RfcTreeSpec[];
 }

@@ -8,6 +8,8 @@ export interface RfcPrDocRef {
   title: string;
   titleZh?: string;
   version?: string;
+  /** Optional taxonomy category or parent RFC extracted from `- Category:` / `- Parent:` header bullets. */
+  category?: string;
   /** Raw Markdown at the PR head commit (populated for active `open`/`draft` PRs to power Diff Mode). */
   raw?: string;
   /** Raw Chinese Markdown at the PR head commit (populated for active `open`/`draft` PRs). */
@@ -146,6 +148,23 @@ export function extractRfcHeaderFields(raw: string): RfcHeaderField[] {
     i++;
   }
   return fields;
+}
+
+const CATEGORY_LABELS = new Set(["category", "parent", "group", "分类", "父级"]);
+
+/**
+ * Extract an RFC's declared taxonomy target from leading header bullets
+ * (`- Category: ...`, `- Parent: ...`, `- Group: ...`, or `- 分类: ...`).
+ */
+export function extractRfcCategory(raw: string | undefined): string | undefined {
+  if (!raw) return undefined;
+  for (const field of extractRfcHeaderFields(raw)) {
+    if (CATEGORY_LABELS.has(field.label.trim().toLowerCase())) {
+      const value = field.value.trim();
+      if (value) return value;
+    }
+  }
+  return undefined;
 }
 
 /** Pull requests labeled as RFCs that edit a given RFC document, oldest first. */

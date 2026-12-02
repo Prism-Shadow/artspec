@@ -8,7 +8,12 @@ import {
 } from "./changelog/check.js";
 import { loadConfig } from "./config.js";
 import { initRepository } from "./init.js";
-import { checkRfcs, readGitDirFiles, readLocalRfcFiles } from "./rfcs/check.js";
+import {
+  checkRfcs,
+  readGitDirFiles,
+  readLocalRfcFiles,
+  readLocalTaxonomy,
+} from "./rfcs/check.js";
 import { labelPr, loadRfcPrStatuses } from "./rfcs/pr-status.js";
 
 function flagValue(args: readonly string[], name: string): string | undefined {
@@ -57,10 +62,15 @@ function main(): void {
     const prBody = prBodyEnv ? (process.env[prBodyEnv] ?? "") : undefined;
     const files = readLocalRfcFiles(rootDir, config.rfcs.dir);
     const base = readGitDirFiles(ref, config.rfcs.dir, rootDir);
+    const taxonomy = readLocalTaxonomy(rootDir, config.rfcs.dir);
     if (!base) {
       console.log(`[artspec check-rfcs] no ${ref} to compare with; revision bump check skipped`);
     }
-    const errors = checkRfcs(files, base, { ...config, prBody });
+    const errors = checkRfcs(files, base, {
+      ...config,
+      prBody,
+      ...(taxonomy ? { taxonomy } : {}),
+    });
     for (const e of errors) console.log(`::error::${e}`);
     if (errors.length > 0) {
       console.log(`[artspec check-rfcs] ${errors.length} problem(s) found`);

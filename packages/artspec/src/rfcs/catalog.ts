@@ -4,6 +4,7 @@
  */
 import { compareSemver, isMajorRfcVersion } from "../semver.js";
 import {
+  extractRfcCategory,
   extractRfcChanges,
   extractRfcHeaderFields,
   relatedRfcPrs,
@@ -42,6 +43,8 @@ export interface RfcEntry {
   title: string;
   titleZh?: string;
   status: RfcStatus;
+  /** Optional taxonomy group or parent RFC declared via `- Category:` / `- Parent:` header bullet. */
+  category?: string;
   prNumber?: number;
   prTitle?: string;
   prHref?: string;
@@ -272,12 +275,15 @@ export function buildRfcIndex(
     const openRevisionHref =
       (status === "merged" ? openEditions[0]?.url : undefined) ?? validDocOpenRevHref;
     const prHref = effectivePr?.url ?? docPrHref;
+    const category =
+      extractRfcCategory(en?.raw) ?? extractRfcCategory(zh?.raw) ?? resolved?.main?.ref.category;
     entriesById.set(id, {
       id,
       number: id.match(numberRe)?.[0] ?? id,
       title: en?.title ?? zh!.title,
       titleZh: zh?.title,
       status,
+      ...(category ? { category } : {}),
       ...(effectivePr?.number ? { prNumber: effectivePr.number } : {}),
       ...(effectivePr?.title ? { prTitle: effectivePr.title } : {}),
       ...(prHref ? { prHref } : {}),
@@ -291,12 +297,15 @@ export function buildRfcIndex(
   for (const [id, { main, openEditions }] of resolvedPrByRfcId) {
     if (entriesById.has(id) || !main || main.pr.status === "closed") continue;
     const { pr, ref } = main;
+    const category =
+      ref.category ?? extractRfcCategory(ref.raw) ?? extractRfcCategory(ref.rawZh);
     entriesById.set(id, {
       id,
       number: ref.number || (id.match(numberRe)?.[0] ?? id),
       title: ref.title,
       ...(ref.titleZh ? { titleZh: ref.titleZh } : {}),
       status: pr.status,
+      ...(category ? { category } : {}),
       prNumber: pr.number,
       prTitle: pr.title,
       prHref: pr.url,
@@ -441,14 +450,170 @@ export function rfcPagerFor(
   return { prev: pages[idx - 1], next: pages[idx + 1] };
 }
 
-/** Build a hierarchical RFC tree from a declarative `RfcTreeSpec[]`, appending unplaced entries to a fallback group. */
+export type RfcStatusFilter = "all" | "merged" | "open";
+
+export interface RfcStatusCounts {
+  all: number;
+  merged: number;
+  open: number;
+  draft: number;
+}
+
+function normalizeTaxonomyToken(value: string): string {
+  return value
+    .trim()
+    .replace(/^`([^`]+)`$/, "$1")
+    .replace(/^\[([^\]]+)\]\([^)]+\)$/, "$1")
+    .replace(/\s*\/\s*/g, "/")
+    .replace(/\s+/g, " ")
+    .toLowerCase();
+}
+
+interface TaxonomyIndex {
+  explicitRfcIds: Set<string>;
+  /** Maps normalized key, label, slash path, rfcId, or rfcNumber -> canonical spec key. */
+  targetKeyByToken: Map<string, string>;
+  /** Maps canonical spec key -> ancestor chain of specs from root down to that key. */
+  specPathByKey: Map<string, RfcTreeSpec[]>;
+  groupPaths: string[];
+}
+
+function indexTaxonomySpecs(specs: readonly RfcTreeSpec[]): TaxonomyIndex {
+  const explicitRfcIds = new Set<string>();
+  const targetKeyByToken = new Map<string, string>();
+  const specPathByKey = new Map<string, RfcTreeSpec[]>();
+  const groupPaths: string[] = [];
+
+  const register = (token: string, key: string) => {
+    const norm = normalizeTaxonomyToken(token);
+    if (norm && !targetKeyByToken.has(norm)) targetKeyByToken.set(norm, key);
+  };
+
+  const visit = (
+    list: readonly RfcTreeSpec[],
+    ancestors: RfcTreeSpec[],
+    labelPath: string[],
+    keyPath: string[],
+  ) => {
+    for (const spec of list) {
+      const chain = [...ancestors, spec];
+      specPathByKey.set(spec.key, chain);
+      const nextKeyPath = [...keyPath, spec.key];
+      const nextLabelPath = spec.label ? [...labelPath, spec.label] : labelPath;
+
+      register(spec.key, spec.key);
+      register(nextKeyPath.join("/"), spec.key);
+      if (spec.label) {
+        register(spec.label, spec.key);
+        register(nextLabelPath.join("/"), spec.key);
+        if (!spec.rfcId) {
+          groupPaths.push(nextLabelPath.join(" / "));
+        }
+      }
+      if (spec.rfcId) {
+        explicitRfcIds.add(spec.rfcId);
+        register(spec.rfcId, spec.key);
+        const numMatch = /^([A-Z][A-Z0-9_-]*-\d+)/.exec(spec.rfcId);
+        if (numMatch?.[1]) register(numMatch[1], spec.key);
+      }
+      if (spec.children?.length) {
+        visit(spec.children, chain, nextLabelPath, nextKeyPath);
+      }
+    }
+  };
+
+  visit(specs, [], [], []);
+  return { explicitRfcIds, targetKeyByToken, specPathByKey, groupPaths };
+}
+
+/** Return the human-readable group paths defined in a taxonomy specification (for validation messages). */
+export function listTaxonomyGroupPaths(specs: readonly RfcTreeSpec[]): string[] {
+  return indexTaxonomySpecs(specs).groupPaths;
+}
+
+/**
+ * Resolve an RFC's `- Category:` / `- Parent:` value to a target node key in `specs`
+ * (or to another RFC id in `extraRfcIds`). Returns `null` when unresolved.
+ */
+export function resolveTaxonomyCategory(
+  category: string | undefined,
+  specs: readonly RfcTreeSpec[],
+  extraRfcIds?: ReadonlySet<string>,
+): string | null {
+  if (!category?.trim()) return null;
+  const idx = indexTaxonomySpecs(specs);
+  const norm = normalizeTaxonomyToken(category);
+  const direct = idx.targetKeyByToken.get(norm);
+  if (direct) return direct;
+
+  // Allow referencing a parent RFC prefix (e.g. "PRFC-0003 Plugin" or "[PRFC-0003](./PRFC-0003-plugin.md)").
+  const numMatch = /\b([A-Z][A-Z0-9_-]*-\d+)\b/i.exec(category);
+  if (numMatch?.[1]) {
+    const byNum = idx.targetKeyByToken.get(numMatch[1].toLowerCase());
+    if (byNum) return byNum;
+    if (extraRfcIds) {
+      const targetNum = numMatch[1].toUpperCase();
+      for (const id of extraRfcIds) {
+        if (id.toUpperCase() === targetNum || id.toUpperCase().startsWith(`${targetNum}-`)) {
+          return id;
+        }
+      }
+    }
+  }
+  if (extraRfcIds) {
+    for (const id of extraRfcIds) {
+      if (id.toLowerCase() === norm) return id;
+    }
+  }
+  return null;
+}
+
+/** Return RFC entries that are neither explicitly placed in `specs` nor resolved via `- Category:`. */
+export function findUncategorizedRfcs(
+  entries: readonly RfcEntry[],
+  specs: readonly RfcTreeSpec[],
+): RfcEntry[] {
+  const idx = indexTaxonomySpecs(specs);
+  const allIds = new Set(entries.map((e) => e.id));
+  return entries.filter((entry) => {
+    if (idx.explicitRfcIds.has(entry.id)) return false;
+    const target = resolveTaxonomyCategory(entry.category, specs, allIds);
+    return !target || target === entry.id;
+  });
+}
+
+function makeEntryTreeNode(entry: RfcEntry): RfcCatalogTreeNode {
+  const editionChildren: RfcCatalogTreeNode[] = (entry.openEditions ?? []).map((editionPr) => ({
+    key: `${entry.id}:pr-${editionPr.number}`,
+    editionPr,
+  }));
+  return {
+    key: entry.id,
+    entry,
+    ...(editionChildren.length > 0 ? { children: editionChildren } : {}),
+  };
+}
+
+/**
+ * Build a hierarchical RFC tree from a declarative `RfcTreeSpec[]`.
+ * Entries not listed explicitly in `specs` are placed using their `- Category:` / `- Parent:` header
+ * when resolvable; remaining unplaced entries either throw (when `disallowUncategorized` is true)
+ * or fall into the configured fallback group.
+ */
 export function buildRfcTreeFromSpec(
   entries: readonly RfcEntry[],
   specs: readonly RfcTreeSpec[],
-  options?: { fallbackGroupKey?: string; fallbackGroupLabel?: string },
+  options?: {
+    fallbackGroupKey?: string;
+    fallbackGroupLabel?: string;
+    disallowUncategorized?: boolean;
+  },
 ): RfcCatalogTreeNode[] {
   const byId = new Map(entries.map((entry) => [entry.id, entry]));
+  const allIds = new Set(entries.map((entry) => entry.id));
   const placed = new Set<string>();
+  const nodeByKey = new Map<string, RfcCatalogTreeNode>();
+  const idx = indexTaxonomySpecs(specs);
 
   const buildNode = (spec: RfcTreeSpec): RfcCatalogTreeNode | null => {
     const entry = spec.rfcId ? byId.get(spec.rfcId) : undefined;
@@ -463,31 +628,74 @@ export function buildRfcTreeFromSpec(
       .filter((child): child is RfcCatalogTreeNode => child !== null);
     const children = [...editionChildren, ...specChildren];
     if (!entry && children.length === 0) return null;
-    return {
+    const built: RfcCatalogTreeNode = {
       key: spec.key,
       ...(spec.label ? { label: spec.label } : {}),
       ...(entry ? { entry } : {}),
       ...(children.length > 0 ? { children } : {}),
     };
+    nodeByKey.set(built.key, built);
+    return built;
   };
 
   const tree = specs.map(buildNode).filter((node): node is RfcCatalogTreeNode => node !== null);
+
+  const ensureSpecNode = (targetKey: string): RfcCatalogTreeNode | null => {
+    const existing = nodeByKey.get(targetKey);
+    if (existing) return existing;
+    const chain = idx.specPathByKey.get(targetKey);
+    if (!chain || chain.length === 0) return null;
+    // Cannot materialize an RFC-backed spec node whose RFC entry is missing from `entries`.
+    if (chain.some((s) => s.rfcId && !nodeByKey.has(s.key))) return null;
+
+    let parentList: RfcCatalogTreeNode[] = tree;
+    let current: RfcCatalogTreeNode | null = null;
+    for (const step of chain) {
+      let node = nodeByKey.get(step.key);
+      if (!node) {
+        node = {
+          key: step.key,
+          ...(step.label ? { label: step.label } : {}),
+          children: [],
+        };
+        nodeByKey.set(node.key, node);
+        parentList.push(node);
+      }
+      if (!node.children) node.children = [];
+      parentList = node.children;
+      current = node;
+    }
+    return current;
+  };
+
+  // Place entries declaring `- Category:` / `- Parent:` (iterating so child-of-categorized-RFC works too).
+  let progress = true;
+  while (progress) {
+    progress = false;
+    for (const entry of entries) {
+      if (placed.has(entry.id) || !entry.category) continue;
+      const targetKey = resolveTaxonomyCategory(entry.category, specs, allIds);
+      if (!targetKey || targetKey === entry.id) continue;
+      const targetNode = ensureSpecNode(targetKey);
+      if (!targetNode) continue;
+      const built = makeEntryTreeNode(entry);
+      targetNode.children = [...(targetNode.children ?? []), built];
+      nodeByKey.set(built.key, built);
+      placed.add(entry.id);
+      progress = true;
+    }
+  }
+
   const unplaced = entries.filter((entry) => !placed.has(entry.id));
   if (unplaced.length > 0) {
+    if (options?.disallowUncategorized) {
+      const ids = unplaced.map((e) => e.id).join(", ");
+      throw new Error(`Uncategorized RFC(s) are not allowed: ${ids}`);
+    }
     const fallbackKey = options?.fallbackGroupKey ?? "other";
     const fallbackLabel = options?.fallbackGroupLabel ?? "Other";
     const target = tree.find((node) => node.key === fallbackKey);
-    const extraNodes: RfcCatalogTreeNode[] = unplaced.map((entry) => {
-      const editionChildren: RfcCatalogTreeNode[] = (entry.openEditions ?? []).map((editionPr) => ({
-        key: `${entry.id}:pr-${editionPr.number}`,
-        editionPr,
-      }));
-      return {
-        key: entry.id,
-        entry,
-        ...(editionChildren.length > 0 ? { children: editionChildren } : {}),
-      };
-    });
+    const extraNodes: RfcCatalogTreeNode[] = unplaced.map(makeEntryTreeNode);
     if (target) {
       target.children = [...(target.children ?? []), ...extraNodes];
     } else {
@@ -495,6 +703,74 @@ export function buildRfcTreeFromSpec(
     }
   }
   return tree;
+}
+
+/** Count entries by lifecycle status across an `RfcTreeNode[]`. */
+export function countRfcTreeStatuses(nodes: readonly RfcTreeNode[]): RfcStatusCounts {
+  const counts: RfcStatusCounts = { all: 0, merged: 0, open: 0, draft: 0 };
+  const visit = (list: readonly RfcTreeNode[]) => {
+    for (const node of list) {
+      if (node.entry) {
+        counts.all += 1;
+        if (node.entry.status === "merged") counts.merged += 1;
+        else if (node.entry.status === "open") counts.open += 1;
+        else if (node.entry.status === "draft") counts.draft += 1;
+      }
+      if (node.children?.length) visit(node.children);
+    }
+  };
+  visit(nodes);
+  return counts;
+}
+
+/**
+ * Filter an `RfcTreeNode[]` by lifecycle status (`"all"`, `"merged"`, or `"open"` for open+draft).
+ * Empty groups are pruned, and matching child RFCs whose parent RFC was filtered out are promoted
+ * cleanly to the nearest kept ancestor group so no open/draft proposal disappears.
+ */
+export function filterRfcTreeByStatus(
+  nodes: readonly RfcTreeNode[],
+  filter: RfcStatusFilter,
+): RfcTreeNode[] {
+  if (filter === "all") return [...nodes];
+  const matches = (status: RfcStatus): boolean =>
+    filter === "merged" ? status === "merged" : status === "open" || status === "draft";
+
+  const visit = (list: readonly RfcTreeNode[]): RfcTreeNode[] => {
+    const out: RfcTreeNode[] = [];
+    for (const node of list) {
+      if (node.editionPr) {
+        out.push(node);
+        continue;
+      }
+      const rawChildren = node.children ?? [];
+      if (!node.entry) {
+        const keptChildren = visit(rawChildren);
+        if (keptChildren.length > 0) {
+          out.push({ ...node, children: keptChildren });
+        }
+        continue;
+      }
+
+      const rfcChildren = rawChildren.filter((c) => !c.editionPr);
+      const editionChildren = rawChildren.filter((c) => Boolean(c.editionPr));
+      const keptRfcChildren = visit(rfcChildren);
+
+      if (matches(node.entry.status)) {
+        const nextChildren = [...editionChildren, ...keptRfcChildren];
+        out.push({
+          ...node,
+          ...(nextChildren.length > 0 ? { children: nextChildren } : { children: undefined }),
+        });
+      } else if (keptRfcChildren.length > 0) {
+        // Promote matching descendant RFCs to the nearest kept ancestor group.
+        out.push(...keptRfcChildren);
+      }
+    }
+    return out;
+  };
+
+  return visit(nodes);
 }
 
 /** Convert a locale-agnostic `RfcCatalogTreeNode[]` into `@artspec/ui-react`'s `RfcTreeNode[]` for rendering. */
