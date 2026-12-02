@@ -1,6 +1,6 @@
 {
   "name": "artspec",
-  "version": "0.2.3",
+  "version": "0.2.4",
   "description": "ArtificialSpectrum — agent-native RFCs & zero-conflict changelogs: checkers, GitHub PR automation, Vite plugins, and CLI.",
   "license": "Apache-2.0",
   "type": "module",

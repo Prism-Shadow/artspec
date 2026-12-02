@@ -318,14 +318,14 @@ export function buildRfcIndex(
   );
 }
 
-/** An RFC's title without its leading `<PREFIX>-NNNN` prefix or `: subtitle`. */
+/** An RFC's title without its leading `<PREFIX>-NNNN` prefix, inline code backticks, or `: subtitle`. */
 export function shortRfcTitle(title: string, prefix?: string): string {
   const prefixRe = prefix
     ? new RegExp(`^${escapeRegExp(prefix)}-\\d+\\s*[:：—–-]?\\s*`)
     : /^[A-Z][A-Z0-9_-]*-\d+\s*[:：—–-]?\s*/;
   const withoutNumber = title.replace(prefixRe, "").trim();
   const withoutSubtitle = withoutNumber.replace(/\s*[:：]\s*.+$/, "").trim();
-  return withoutSubtitle || withoutNumber || title;
+  return (withoutSubtitle || withoutNumber || title).replace(/`([^`]+)`/g, "$1");
 }
 
 /** The full H1 title of an RFC entry in the active locale. */

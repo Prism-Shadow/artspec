@@ -28,17 +28,46 @@ export function normalizePrStatus(state: string, isDraft: boolean): RfcStatus {
   return isDraft ? "draft" : "open";
 }
 
+const GRAPHQL_MAX_ATTEMPTS = 3;
+
+function sleepSync(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+function isTransientGithubError(err: unknown): boolean {
+  const msg = err instanceof Error ? `${err.message} ${String((err as { stderr?: unknown }).stderr ?? "")}` : String(err);
+  return /\b(?:502|503|504)\b|Bad Gateway|Service Unavailable|Gateway Timeout|ECONNRESET|ETIMEDOUT|timeout/i.test(
+    msg,
+  );
+}
+
 export function runGithubGraphql(query: string): Record<string, unknown> {
-  const out = execFileSync("gh", ["api", "graphql", "-f", `query=${query}`], {
-    encoding: "utf8",
-    maxBuffer: 32 * 1024 * 1024,
-    stdio: ["ignore", "pipe", "pipe"],
-  });
-  const parsed = JSON.parse(out) as { data?: Record<string, unknown>; errors?: { message: string }[] };
-  if (parsed.errors?.length) {
-    throw new Error(parsed.errors.map((e) => e.message).join("; "));
+  let lastError: unknown;
+  for (let attempt = 1; attempt <= GRAPHQL_MAX_ATTEMPTS; attempt += 1) {
+    try {
+      const out = execFileSync("gh", ["api", "graphql", "-f", `query=${query}`], {
+        encoding: "utf8",
+        maxBuffer: 32 * 1024 * 1024,
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      const parsed = JSON.parse(out) as {
+        data?: Record<string, unknown>;
+        errors?: { message: string }[];
+      };
+      if (parsed.errors?.length) {
+        throw new Error(parsed.errors.map((e) => e.message).join("; "));
+      }
+      return parsed.data ?? {};
+    } catch (err) {
+      lastError = err;
+      if (attempt < GRAPHQL_MAX_ATTEMPTS && isTransientGithubError(err)) {
+        sleepSync(attempt * 1000);
+        continue;
+      }
+      throw err;
+    }
   }
-  return parsed.data ?? {};
+  throw lastError;
 }
 
 const PR_FIELDS = `
@@ -74,8 +103,8 @@ interface RawPrNode {
 }
 
 const BLOB_BATCH_SIZE = 40;
-const OPEN_PR_SCAN_PAGE_SIZE = 30;
-const OPEN_PR_SCAN_MAX_PAGES = 30;
+const OPEN_PR_SCAN_PAGE_SIZE = 20;
+const OPEN_PR_SCAN_MAX_PAGES = 45;
 
 function fetchBlobMetadata(
   owner: string,
@@ -493,7 +522,9 @@ export function loadRfcPrStatuses({
       writeFileSync(resolvedCache, `${JSON.stringify(cache, null, 2)}\n`);
     }
     return cache;
-  } catch {
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    console.warn(`[artspec] GitHub PR refresh failed (${reason}); falling back to cached snapshot`);
     return cached ?? { updatedAt: new Date(now).toISOString(), prs: [] };
   }
 }
