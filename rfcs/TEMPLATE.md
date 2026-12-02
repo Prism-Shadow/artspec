@@ -33,6 +33,10 @@ Core concepts, boundaries, and durable contracts (focus on what stays invariant,
 
 Short explanation of what breaks if this invariant is violated.
 
+## Drawbacks & Alternatives
+
+Key trade-offs and rejected alternatives.
+
 ## Changes
 
 ### v1.0.0

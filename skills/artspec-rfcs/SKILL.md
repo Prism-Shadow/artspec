@@ -65,7 +65,7 @@ When `languages` includes more than one locale (e.g. `["en", "zh"]`):
 
 ## Templates
 
-Read the templates in `references/template.en.md` (and `references/template.zh.md` for Chinese pairs) before drafting a new RFC.
+Read `<rfcs.dir>/TEMPLATE.md` first when present in the repository; otherwise fall back to `references/template.en.md` (and `references/template.zh.md` for Chinese pairs).
 
 ## Title Style Guide
 
@@ -87,7 +87,7 @@ Keep sections focused, scannable, and anchored in durable design rather than imp
 | `## Drawbacks & Alternatives` / `## 权衡与备选方案` | Key costs/limits and 1–3 rejected alternatives with why they were ruled out. | Hand-waving trade-offs or writing "None". |
 | `## Changes` / `## 变更记录` *(mandatory)* | SemVer `### vX.Y.Z` headings starting at `### v1.0.0`, 1–3 concise spec-change bullets per version. | Commit-by-commit logs or multiple new SemVer entries in one PR. |
 
-Never add planning sections such as `## Implementation Plan`, `## Rollout`, `## Milestones`, or `## Task Checklist`.
+Never add planning sections such as `## Implementation Plan`, `## Rollout`, `## Milestones`, or `## Task Checklist`. If the repository's `<rfcs.dir>/TEMPLATE.md` follows the Rust RFC layout, follow its exact headings (`Guide-level explanation` + `Reference-level explanation` in place of `Specification`, and `Drawbacks`, `Rationale and alternatives`, `Prior art`, `Unresolved questions`, `Future possibilities` in place of `Drawbacks & Alternatives`).
 
 ## Verification & Pre-Merge Checklist
 
