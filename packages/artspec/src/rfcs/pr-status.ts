@@ -345,7 +345,10 @@ export function refreshRfcPrStatusCache({
 
   const existingPrs = hasCache ? cache!.prs : [];
   const cachedByNumber = new Map(existingPrs.map((p) => [p.number, p]));
-  const label = config.rfcs.label;
+  const rfcLabels = [
+    ...new Set([config.rfcs.label, config.rfcs.revisionLabel].filter(Boolean)),
+  ];
+  const labelsArg = rfcLabels.map((l) => JSON.stringify(l)).join(", ");
   const pathRe = buildRfcPathRegex(config.rfcs, config.languages);
 
   if (!hasCache || seedAll) {
@@ -355,7 +358,7 @@ export function refreshRfcPrStatusCache({
       const after = cursor ? `, after: ${JSON.stringify(cursor)}` : "";
       const query = `{
   repository(owner: ${JSON.stringify(slug.owner)}, name: ${JSON.stringify(slug.name)}) {
-    pullRequests(states: [OPEN, MERGED, CLOSED], labels: [${JSON.stringify(label)}], first: 50, orderBy: {field: CREATED_AT, direction: ASC}${after}) {
+    pullRequests(states: [OPEN, MERGED, CLOSED], labels: [${labelsArg}], first: 50, orderBy: {field: CREATED_AT, direction: ASC}${after}) {
       pageInfo { hasNextPage endCursor }
       nodes { ${PR_FIELDS} }
     }
@@ -400,10 +403,10 @@ export function refreshRfcPrStatusCache({
 
   const query = `{
   repository(owner: ${JSON.stringify(slug.owner)}, name: ${JSON.stringify(slug.name)}) {
-    openPrs: pullRequests(states: [OPEN], labels: [${JSON.stringify(label)}], first: 50, orderBy: {field: UPDATED_AT, direction: DESC}) {
+    openPrs: pullRequests(states: [OPEN], labels: [${labelsArg}], first: 50, orderBy: {field: UPDATED_AT, direction: DESC}) {
       nodes { ${PR_FIELDS} }
     }
-    mergedPrs: pullRequests(states: [MERGED], labels: [${JSON.stringify(label)}], first: 50, orderBy: {field: UPDATED_AT, direction: DESC}) {
+    mergedPrs: pullRequests(states: [MERGED], labels: [${labelsArg}], first: 50, orderBy: {field: UPDATED_AT, direction: DESC}) {
       nodes { ${PR_FIELDS} }
     }
     allOpenPrs: pullRequests(states: [OPEN], first: ${OPEN_PR_SCAN_PAGE_SIZE}, orderBy: {field: UPDATED_AT, direction: DESC}) {
@@ -529,7 +532,10 @@ export function loadRfcPrStatuses({
   }
 }
 
-/** Add the configured RFC label to a GitHub PR via `gh api` when its changed files touch an RFC doc. */
+/**
+ * Apply the mutually-exclusive RFC label (`config.rfcs.label` for new RFCs, `config.rfcs.revisionLabel`
+ * for revisions to existing RFCs) via `gh api` and remove the conflicting label if present.
+ */
 export function labelPr({
   prNumber,
   config = DEFAULT_CONFIG,
@@ -540,7 +546,7 @@ export function labelPr({
   config?: ArtspecConfig;
   repoOverride?: string;
   dryRun?: boolean;
-}): { wanted: string[]; added: string[] } {
+}): { wanted: string[]; added: string[]; removed: string[] } {
   const repo = repoOverride || config.repo || process.env.GITHUB_REPOSITORY || "";
   if (!repo) throw new Error("Missing repository slug (set `repo` in artspec.config.json or pass --repo)");
 
@@ -550,17 +556,17 @@ export function labelPr({
   const pr = JSON.parse(gh(["api", `repos/${repo}/pulls/${prNumber}`])) as {
     labels: { name: string }[];
   };
-  const paths = (
+  const files = (
     JSON.parse(
       gh(["api", "--paginate", "--slurp", `repos/${repo}/pulls/${prNumber}/files?per_page=100`]),
-    ) as { filename: string }[][]
-  )
-    .flat()
-    .map((f) => f.filename);
+    ) as { filename: string; status?: string }[][]
+  ).flat();
 
   const have = new Set(pr.labels.map((l) => l.name));
-  const wanted = rfcLabelsFor({ paths, config: config.rfcs, languages: config.languages });
+  const wanted = rfcLabelsFor({ files, config: config.rfcs, languages: config.languages });
+  const managed = [...new Set([config.rfcs.label, config.rfcs.revisionLabel].filter(Boolean))];
   const missing = wanted.filter((l) => !have.has(l));
+  const obsolete = managed.filter((l) => have.has(l) && !wanted.includes(l));
 
   if (missing.length > 0 && !dryRun) {
     gh([
@@ -571,5 +577,15 @@ export function labelPr({
       ...missing.flatMap((label) => ["-f", `labels[]=${label}`]),
     ]);
   }
-  return { wanted, added: dryRun ? [] : missing };
+  if (obsolete.length > 0 && !dryRun) {
+    for (const label of obsolete) {
+      gh([
+        "api",
+        "-X",
+        "DELETE",
+        `repos/${repo}/issues/${prNumber}/labels/${encodeURIComponent(label)}`,
+      ]);
+    }
+  }
+  return { wanted, added: dryRun ? [] : missing, removed: dryRun ? [] : obsolete };
 }

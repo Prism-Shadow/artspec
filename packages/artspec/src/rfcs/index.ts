@@ -1,3 +1,4 @@
+export * from "./allocate.js";
 export * from "./catalog.js";
 export * from "./check.js";
 export * from "./diff.js";

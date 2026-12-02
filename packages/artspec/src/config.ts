@@ -12,7 +12,10 @@ export type InvariantsStyle = "blockquote" | "bullet" | "any";
 export interface RfcConfig {
   dir: string;
   prefix: string;
+  /** Label applied to PRs introducing a new RFC (mutually exclusive with `revisionLabel`). */
   label: string;
+  /** Label applied to PRs revising existing landed RFCs (mutually exclusive with `label`). */
+  revisionLabel: string;
   requiredSections: string[];
   headings: Record<string, RfcHeadingConfig>;
   invariantsStyle: InvariantsStyle;
@@ -22,6 +25,8 @@ export interface RfcConfig {
   forbidCodeLinks: boolean;
   requirePrChecklist: boolean;
   duplicateAllowed: string[];
+  /** Permanently retired 4-digit RFC numbers (e.g. `["0013"]`) that are never allocated. */
+  retiredNumbers: string[];
   seedFile: string;
   cacheFile: string;
   titleOverrides: Record<string, { title?: string; titleZh?: string }>;
@@ -57,6 +62,7 @@ export const DEFAULT_CONFIG: ArtspecConfig = {
     dir: "rfcs",
     prefix: "RFC",
     label: "request-for-comments",
+    revisionLabel: "rfc-revision",
     requiredSections: ["Changes"],
     headings: {
       en: { changes: "Changes", invariants: "Invariants" },
@@ -69,6 +75,7 @@ export const DEFAULT_CONFIG: ArtspecConfig = {
     forbidCodeLinks: true,
     requirePrChecklist: true,
     duplicateAllowed: [],
+    retiredNumbers: [],
     seedFile: "",
     cacheFile: "node_modules/.cache/artspec/rfc-pr-status.json",
     titleOverrides: {},
@@ -111,6 +118,7 @@ export function resolveConfig(raw: PartialArtspecConfig = {}): ArtspecConfig {
       headings: mergedHeadings,
       requiredSections: raw.rfcs?.requiredSections ?? [...DEFAULT_CONFIG.rfcs.requiredSections],
       duplicateAllowed: raw.rfcs?.duplicateAllowed ?? [...DEFAULT_CONFIG.rfcs.duplicateAllowed],
+      retiredNumbers: raw.rfcs?.retiredNumbers ?? [...DEFAULT_CONFIG.rfcs.retiredNumbers],
       titleOverrides: { ...(raw.rfcs?.titleOverrides ?? {}) },
     },
     changelog: {

@@ -76,7 +76,7 @@ Minimal RFC-only configuration example:
 
 ## 4. Wire CI Workflows
 
-Ensure the GitHub label configured in `rfcs.label` (default `request-for-comments`) exists in the repository, then call `artspec` in GitHub Actions:
+Ensure the GitHub labels configured in `rfcs.label` (default `request-for-comments`, for new RFC PRs) and `rfcs.revisionLabel` (default `rfc-revision`, for revision PRs; mutually exclusive) exist in the repository, then call `artspec` in GitHub Actions:
 
 - **Reusable workflows**: `uses: Prism-Shadow/artspec/.github/workflows/check-rfcs.yml@main`, `check-changelog.yml@main`, `label-rfc-prs.yml@main`
 - **Or direct CLI**:

@@ -1,4 +1,7 @@
 import assert from "node:assert/strict";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import test from "node:test";
 import {
   buildRfcDiffSources,
@@ -22,6 +25,7 @@ import {
   extractRfcChanges,
   extractRfcHeaderFields,
   extractRfcVersionSnapshots,
+  fetchOpenNewRfcClaims,
   filterRfcTreeByStatus,
   findForbiddenCodeLinks,
   findRfcSearchMatchRanges,
@@ -30,7 +34,9 @@ import {
   hasRfcPrChecklist,
   isMajorRfcVersion,
   isSemver,
+  planRfcNumberAllocation,
   refreshRfcPrStatusCache,
+  renumberLocalRfc,
   resolveConfig,
   rfcEntryOf,
   rfcLabelsFor,
@@ -822,4 +828,243 @@ test("computeRichRfcDiff, computeBilingualPairs, buildRfcDiffSources, and batch 
   const allHistory = extractAllRfcVersionSnapshots(process.cwd() + "/../..", "rfcs", { prefix: "RFC" });
   const rfc1 = allHistory["RFC-0001-artspec-contract"];
   assert.ok(rfc1?.en && rfc1.en.length >= 2, "batch git history should capture >=2 versions for RFC-0001");
+});
+
+test("mutually-exclusive RFC labels distinguish new RFCs (request-for-comments) from revisions (rfc-revision)", () => {
+  const cfg = { dir: "rfcs", prefix: "PRFC", label: "request-for-comments", revisionLabel: "rfc-revision" };
+
+  assert.deepEqual(
+    rfcLabelsFor({
+      files: [
+        { filename: "rfcs/PRFC-0047-on-demand-mcp.md", status: "added" },
+        { filename: "rfcs/PRFC-0047-on-demand-mcp.zh.md", status: "added" },
+      ],
+      config: cfg,
+      languages: ["en", "zh"],
+    }),
+    ["request-for-comments"],
+  );
+
+  assert.deepEqual(
+    rfcLabelsFor({
+      files: [
+        { filename: "rfcs/PRFC-0001-module.md", status: "modified" },
+        { filename: "rfcs/PRFC-0001-module.zh.md", status: "modified" },
+      ],
+      config: cfg,
+      languages: ["en", "zh"],
+    }),
+    ["rfc-revision"],
+  );
+
+  // Adding only a secondary translation for an existing RFC is a revision, not a new RFC
+  assert.deepEqual(
+    rfcLabelsFor({
+      files: [{ filename: "rfcs/PRFC-0001-module.zh.md", status: "added" }],
+      config: cfg,
+      languages: ["en", "zh"],
+    }),
+    ["rfc-revision"],
+  );
+
+  // Mixed PR (adds a new RFC and updates an existing one) gets only request-for-comments, never both
+  assert.deepEqual(
+    rfcLabelsFor({
+      files: [
+        { filename: "rfcs/PRFC-0001-module.md", status: "modified" },
+        { filename: "rfcs/PRFC-0025-module-pass.md", status: "added" },
+      ],
+      config: cfg,
+      languages: ["en", "zh"],
+    }),
+    ["request-for-comments"],
+  );
+
+  assert.deepEqual(
+    rfcLabelsFor({
+      files: [{ filename: "packages/landing/src/pages/rfcs.tsx", status: "modified" }],
+      config: cfg,
+      languages: ["en", "zh"],
+    }),
+    [],
+  );
+});
+
+test("deterministic RFC number allocation picks first unused number, resolves collisions by smallest PR, and renumbers cleanly", () => {
+  const landed = new Map([
+    ["PRFC-0001-module.md", "# PRFC-0001 Module"],
+    ["PRFC-0002-hmr.md", "# PRFC-0002 HMR"],
+    ["PRFC-0005-versioning.md", "# PRFC-0005 Versioning"],
+  ]);
+
+  // 0003 is open in #100; 0004 was closed (excluded!) so first unused for brand-new RFC is 0004
+  const openSimple = [
+    { prNumber: 100, rfcNumber: "0003", rfcId: "PRFC-0003-plugin", fileName: "PRFC-0003-plugin.md" },
+  ];
+  const freshPlan = planRfcNumberAllocation({
+    prefix: "PRFC",
+    landedFiles: landed,
+    openPrClaims: openSimple,
+  });
+  assert.equal(freshPlan.nextNumber, "0004");
+  assert.equal(freshPlan.nextPrefixed, "PRFC-0004");
+  assert.deepEqual(freshPlan.collisions, []);
+
+  // Retired numbers are skipped when configured
+  const retiredPlan = planRfcNumberAllocation({
+    prefix: "PRFC",
+    landedFiles: landed,
+    openPrClaims: openSimple,
+    retiredNumbers: ["0004"],
+  });
+  assert.equal(retiredPlan.nextNumber, "0006");
+
+  // Collision: #2049, #2050, and #2052 all claimed 0004; #2051 cleanly claimed 0006.
+  // Pass 1: #2049 wins 0004, innocent #2051 keeps 0006.
+  // Pass 2: #2050 -> 0007, #2052 -> 0008 (zero secondary collision, innocent PR untouched).
+  const collidingClaims = [
+    { prNumber: 2052, rfcNumber: "0004", rfcId: "PRFC-0004-third", fileName: "PRFC-0004-third.md" },
+    { prNumber: 2049, rfcNumber: "0004", rfcId: "PRFC-0004-first", fileName: "PRFC-0004-first.md" },
+    { prNumber: 2051, rfcNumber: "0006", rfcId: "PRFC-0006-innocent", fileName: "PRFC-0006-innocent.md" },
+    { prNumber: 2050, rfcNumber: "0004", rfcId: "PRFC-0004-second", fileName: "PRFC-0004-second.md" },
+    ...openSimple,
+  ];
+
+  // Winner (#2049) has zero local collisions
+  const winnerPlan = planRfcNumberAllocation({
+    prefix: "PRFC",
+    landedFiles: landed,
+    openPrClaims: collidingClaims,
+    localNewRfcs: [{ rfcNumber: "0004", rfcId: "PRFC-0004-first", fileName: "PRFC-0004-first.md" }],
+    currentPrNumber: 2049,
+  });
+  assert.deepEqual(winnerPlan.localCollisions, []);
+
+  // Loser (#2050) gets corrected to 0007 (skipping innocent #2051's 0006)
+  const loser1Plan = planRfcNumberAllocation({
+    prefix: "PRFC",
+    landedFiles: landed,
+    openPrClaims: collidingClaims,
+    localNewRfcs: [{ rfcNumber: "0004", rfcId: "PRFC-0004-second", fileName: "PRFC-0004-second.md" }],
+    currentPrNumber: 2050,
+  });
+  assert.equal(loser1Plan.localCollisions.length, 1);
+  assert.equal(loser1Plan.localCollisions[0]?.winner.prNumber, 2049);
+  assert.equal(loser1Plan.localCollisions[0]?.recommendedNumber, "0007");
+  assert.equal(loser1Plan.localCollisions[0]?.recommendedId, "PRFC-0007-second");
+
+  // Second loser (#2052) deterministically gets 0008
+  const loser2Plan = planRfcNumberAllocation({
+    prefix: "PRFC",
+    landedFiles: landed,
+    openPrClaims: collidingClaims,
+    localNewRfcs: [{ rfcNumber: "0004", rfcId: "PRFC-0004-third", fileName: "PRFC-0004-third.md" }],
+    currentPrNumber: 2052,
+  });
+  assert.equal(loser2Plan.localCollisions.length, 1);
+  assert.equal(loser2Plan.localCollisions[0]?.recommendedNumber, "0008");
+
+  // fetchOpenNewRfcClaims queries ONLY states:[OPEN] + request-for-comments and ignores MODIFIED/landed files
+  let capturedQuery = "";
+  const fetched = fetchOpenNewRfcClaims({
+    config: resolveConfig({ repo: "org/repo", rfcs: { prefix: "PRFC" } }),
+    landedFileNames: new Set(["PRFC-0001-module.md"]),
+    graphql: (q) => {
+      capturedQuery = q;
+      return {
+        repository: {
+          pullRequests: {
+            pageInfo: { hasNextPage: false, endCursor: null },
+            nodes: [
+              {
+                number: 1560,
+                files: {
+                  nodes: [
+                    { path: "rfcs/PRFC-0001-module.md", changeType: "MODIFIED" },
+                    { path: "rfcs/PRFC-0025-module-pass.md", changeType: "ADDED" },
+                    { path: "rfcs/PRFC-0025-module-pass.zh.md", changeType: "ADDED" },
+                  ],
+                },
+              },
+            ],
+          },
+        },
+      };
+    },
+  });
+  assert.match(capturedQuery, /states: \[OPEN\]/);
+  assert.match(capturedQuery, /labels: \["request-for-comments"\]/);
+  assert.deepEqual(fetched, [
+    { prNumber: 1560, rfcNumber: "0025", rfcId: "PRFC-0025-module-pass", fileName: "PRFC-0025-module-pass.md" },
+  ]);
+
+  // checkRfcs surfaces collision error for losing PR and passes for winning PR
+  const docNew = "# PRFC-0004 Second\n\n## Summary\n\nNew.\n\n## Changes\n\n### v1.0.0\n\n- Init.\n";
+  const baseDoc = "# PRFC-0001 Module\n\n## Summary\n\nBase.\n\n## Changes\n\n### v1.0.0\n\n- Init.\n";
+  const baseMap = new Map([["PRFC-0001-module.md", baseDoc]]);
+  const prFiles = new Map([
+    ["PRFC-0001-module.md", baseDoc],
+    ["PRFC-0004-second.md", docNew],
+  ]);
+  const loserErrs = checkRfcs(prFiles, baseMap, {
+    languages: ["en"],
+    rfcs: { prefix: "PRFC" },
+    openPrClaims: collidingClaims,
+    currentPrNumber: 2050,
+  });
+  assert.equal(loserErrs.length, 1);
+  assert.match(loserErrs[0]!, /claimed by open PR #2049/);
+  assert.match(loserErrs[0]!, /allocate-rfc --fix/);
+
+  const winnerErrs = checkRfcs(
+    new Map([
+      ["PRFC-0001-module.md", baseDoc],
+      ["PRFC-0004-first.md", docNew],
+    ]),
+    baseMap,
+    {
+      languages: ["en"],
+      rfcs: { prefix: "PRFC" },
+      openPrClaims: collidingClaims,
+      currentPrNumber: 2049,
+    },
+  );
+  assert.deepEqual(winnerErrs, []);
+
+  // renumberLocalRfc renames EN+ZH files, updates internal references, and updates taxonomy.json
+  const tmp = mkdtempSync(join(tmpdir(), "artspec-alloc-"));
+  try {
+    const rfcDir = join(tmp, "rfcs");
+    mkdirSync(rfcDir, { recursive: true });
+    writeFileSync(
+      join(rfcDir, "PRFC-0004-second.md"),
+      "# PRFC-0004 Second\n\n[中文版](PRFC-0004-second.zh.md)\n\nSee PRFC-0004.\n",
+    );
+    writeFileSync(
+      join(rfcDir, "PRFC-0004-second.zh.md"),
+      "# PRFC-0004 第二\n\n[English](PRFC-0004-second.md)\n\n关于PRFC-0004的说明。\n",
+    );
+    writeFileSync(
+      join(rfcDir, "taxonomy.json"),
+      JSON.stringify([{ key: "g", label: "G", children: [{ key: "PRFC-0004-second", rfcId: "PRFC-0004-second" }] }]),
+    );
+    const res = renumberLocalRfc({
+      rootDir: tmp,
+      dir: "rfcs",
+      prefix: "PRFC",
+      languages: ["en", "zh"],
+      rfcId: "PRFC-0004-second",
+      oldNumber: "0004",
+      newNumber: "0007",
+    });
+    assert.equal(res.newId, "PRFC-0007-second");
+    assert.equal(res.renamedFiles.length, 2);
+    assert.equal(res.updatedTaxonomy, true);
+    assert.equal(existsSync(join(rfcDir, "PRFC-0004-second.md")), false);
+    assert.match(readFileSync(join(rfcDir, "PRFC-0007-second.md"), "utf8"), /# PRFC-0007 Second[\s\S]*PRFC-0007-second\.zh\.md[\s\S]*See PRFC-0007\./);
+    assert.match(readFileSync(join(rfcDir, "PRFC-0007-second.zh.md"), "utf8"), /# PRFC-0007 第二[\s\S]*PRFC-0007-second\.md[\s\S]*关于PRFC-0007的说明/);
+    assert.match(readFileSync(join(rfcDir, "taxonomy.json"), "utf8"), /PRFC-0007-second/);
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
+  }
 });

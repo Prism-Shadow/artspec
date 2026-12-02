@@ -9,6 +9,16 @@ import {
 import { loadConfig } from "./config.js";
 import { initRepository } from "./init.js";
 import {
+  detectCurrentOpenPrNumber,
+  extractPrimaryRfcFiles,
+  fetchOpenNewRfcClaims,
+  formatRfcOwner,
+  planRfcNumberAllocation,
+  renumberLocalRfc,
+  type OpenRfcClaim,
+  type RenumberResult,
+} from "./rfcs/allocate.js";
+import {
   checkRfcs,
   readGitDirFiles,
   readLocalRfcFiles,
@@ -21,12 +31,21 @@ function flagValue(args: readonly string[], name: string): string | undefined {
   return idx >= 0 ? args[idx + 1] : undefined;
 }
 
+function parsePositiveInt(raw: string | undefined): number | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const n = Number.parseInt(trimmed, 10);
+  return n > 0 ? n : null;
+}
+
 function usage(): void {
   console.log(`artspec — ArtificialSpectrum CLI
 
 Usage:
   artspec init [--repo owner/name] [--prefix RFC] [--languages en,zh] [--force]
-  artspec check-rfcs [--base origin/main] [--pr-body-env ENV_VAR]
+  artspec allocate-rfc [--base origin/main] [--repo owner/name] [--pr <number>|--no-pr] [--fix] [--json]
+  artspec check-rfcs [--base origin/main] [--pr-body-env ENV_VAR] [--check-open-prs] [--pr <number>|--pr-env ENV_VAR]
   artspec check-changelog [--base origin/main] [--release]
   artspec label-pr <pr-number> [--repo owner/name] [--dry-run]
   artspec sync-prs [--force] [--seed-all] [--write-seed]
@@ -56,20 +75,159 @@ function main(): void {
 
   const { config, rootDir } = loadConfig(process.cwd());
 
+  if (cmd === "allocate-rfc") {
+    const ref = flagValue(args, "--base") ?? "origin/main";
+    const repoOverride = flagValue(args, "--repo");
+    const fix = args.includes("--fix");
+    const json = args.includes("--json");
+    const noPr = args.includes("--no-pr");
+    const prFlag = parsePositiveInt(flagValue(args, "--pr"));
+    const localFiles = readLocalRfcFiles(rootDir, config.rfcs.dir);
+    const baseFiles = readGitDirFiles(ref, config.rfcs.dir, rootDir);
+    const landedFiles = baseFiles ?? localFiles;
+    const landedFileNames = new Set(landedFiles.keys());
+
+    const localNewRfcs = baseFiles
+      ? extractPrimaryRfcFiles(
+          [...localFiles.keys()].filter((name) => !baseFiles.has(name)),
+          config.rfcs.prefix,
+        )
+      : [];
+
+    const openPrClaims = fetchOpenNewRfcClaims({
+      config,
+      repoOverride,
+      landedFileNames,
+    });
+
+    const currentPrNumber = noPr
+      ? null
+      : (prFlag ?? (localNewRfcs.length > 0 ? detectCurrentOpenPrNumber(rootDir) : null));
+
+    const plan = planRfcNumberAllocation({
+      prefix: config.rfcs.prefix,
+      landedFiles,
+      openPrClaims,
+      retiredNumbers: config.rfcs.retiredNumbers,
+      localNewRfcs,
+      currentPrNumber,
+    });
+
+    const fixed: RenumberResult[] = [];
+    if (fix && plan.localCollisions.length > 0) {
+      for (const col of plan.localCollisions) {
+        fixed.push(
+          renumberLocalRfc({
+            rootDir,
+            dir: config.rfcs.dir,
+            prefix: config.rfcs.prefix,
+            languages: config.languages,
+            rfcId: col.rfcId,
+            oldNumber: col.rfcNumber,
+            newNumber: col.recommendedNumber,
+          }),
+        );
+      }
+    }
+
+    if (json) {
+      console.log(
+        JSON.stringify(
+          {
+            prefix: plan.prefix,
+            nextNumber: plan.nextNumber,
+            nextPrefixed: plan.nextPrefixed,
+            currentPrNumber,
+            localNewRfcs,
+            collisions: plan.collisions,
+            localCollisions: plan.localCollisions,
+            fixed,
+          },
+          null,
+          2,
+        ),
+      );
+      if (!fix && plan.localCollisions.length > 0) process.exit(1);
+      return;
+    }
+
+    if (plan.localCollisions.length > 0) {
+      if (fix) {
+        for (const r of fixed) {
+          console.log(`[artspec allocate-rfc] renumbered ${r.oldId} -> ${r.newId}`);
+          for (const f of r.renamedFiles) {
+            console.log(`  renamed ${f.from} -> ${f.to}`);
+          }
+          if (r.updatedTaxonomy) {
+            console.log(`  updated ${config.rfcs.dir}/taxonomy.json`);
+          }
+        }
+        return;
+      }
+      for (const col of plan.localCollisions) {
+        const ownerDesc = formatRfcOwner(col.winner, config.rfcs.prefix);
+        console.log(
+          `[artspec allocate-rfc] CONFLICT: ${col.rfcId} is claimed by ${ownerDesc} -> use ${config.rfcs.prefix}-${col.recommendedNumber} (${col.recommendedId})`,
+        );
+      }
+      console.log(`[artspec allocate-rfc] Run "artspec allocate-rfc --fix" to renumber automatically.`);
+      process.exit(1);
+    }
+
+    if (localNewRfcs.length > 0) {
+      const ids = localNewRfcs.map((r) => r.rfcId).join(", ");
+      const prNote = currentPrNumber != null ? ` (PR #${currentPrNumber})` : "";
+      console.log(`[artspec allocate-rfc] OK: ${ids}${prNote} — no number conflicts (next unused: ${plan.nextPrefixed})`);
+      return;
+    }
+
+    console.log(plan.nextPrefixed);
+    return;
+  }
+
   if (cmd === "check-rfcs") {
     const ref = flagValue(args, "--base") ?? "origin/main";
     const prBodyEnv = flagValue(args, "--pr-body-env");
     const prBody = prBodyEnv ? (process.env[prBodyEnv] ?? "") : undefined;
+    const prEnvName = flagValue(args, "--pr-env");
+    const currentPrNumber =
+      parsePositiveInt(flagValue(args, "--pr")) ??
+      (prEnvName ? parsePositiveInt(process.env[prEnvName]) : null);
+    const checkOpenPrs = args.includes("--check-open-prs");
+    const repoOverride = flagValue(args, "--repo");
+
     const files = readLocalRfcFiles(rootDir, config.rfcs.dir);
     const base = readGitDirFiles(ref, config.rfcs.dir, rootDir);
     const taxonomy = readLocalTaxonomy(rootDir, config.rfcs.dir);
     if (!base) {
       console.log(`[artspec check-rfcs] no ${ref} to compare with; revision bump check skipped`);
     }
+
+    let openPrClaims: OpenRfcClaim[] | undefined;
+    if (checkOpenPrs && base) {
+      const hasNewLocal = extractPrimaryRfcFiles(
+        [...files.keys()].filter((name) => !base.has(name)),
+        config.rfcs.prefix,
+      ).length > 0;
+      if (hasNewLocal) {
+        try {
+          openPrClaims = fetchOpenNewRfcClaims({
+            config,
+            repoOverride,
+            landedFileNames: new Set(base.keys()),
+          });
+        } catch (err) {
+          const reason = err instanceof Error ? err.message : String(err);
+          console.log(`[artspec check-rfcs] warning: skipped open-PR number collision check (${reason})`);
+        }
+      }
+    }
+
     const errors = checkRfcs(files, base, {
       ...config,
       prBody,
       ...(taxonomy ? { taxonomy } : {}),
+      ...(openPrClaims !== undefined ? { openPrClaims, currentPrNumber } : {}),
     });
     for (const e of errors) console.log(`::error::${e}`);
     if (errors.length > 0) {
@@ -108,7 +266,7 @@ function main(): void {
     }
     const res = labelPr({ prNumber: num, config, repoOverride: repo, dryRun });
     console.log(
-      `[artspec label-pr] #${num}: wants [${res.wanted.join(", ") || "none"}], added [${res.added.join(", ") || "none"}]`,
+      `[artspec label-pr] #${num}: wants [${res.wanted.join(", ") || "none"}], added [${res.added.join(", ") || "none"}], removed [${res.removed.join(", ") || "none"}]`,
     );
     return;
   }

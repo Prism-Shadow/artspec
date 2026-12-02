@@ -16,6 +16,7 @@
         "dir": { "type": "string", "default": "rfcs" },
         "prefix": { "type": "string", "default": "RFC" },
         "label": { "type": "string", "default": "request-for-comments" },
+        "revisionLabel": { "type": "string", "default": "rfc-revision" },
         "requiredSections": { "type": "array", "items": { "type": "string" } },
         "headings": {
           "type": "object",
@@ -34,6 +35,7 @@
         "forbidCodeLinks": { "type": "boolean", "default": true },
         "requirePrChecklist": { "type": "boolean", "default": true },
         "duplicateAllowed": { "type": "array", "items": { "type": "string" } },
+        "retiredNumbers": { "type": "array", "items": { "type": "string" } },
         "seedFile": { "type": "string" },
         "cacheFile": { "type": "string" },
         "titleOverrides": { "type": "object" }

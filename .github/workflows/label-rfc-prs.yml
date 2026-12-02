@@ -39,5 +39,5 @@ jobs:
           elif [ -x "node_modules/.bin/artspec" ]; then
             ./node_modules/.bin/artspec label-pr "${PR_NUMBER}" --repo "${{ github.repository }}"
           else
-            npx --yes https://github.com/Prism-Shadow/artspec/releases/download/v0.3.4/artspec-0.3.4.tgz label-pr "${PR_NUMBER}" --repo "${{ github.repository }}"
+            npx --yes https://github.com/Prism-Shadow/artspec/releases/download/v0.3.5/artspec-0.3.5.tgz label-pr "${PR_NUMBER}" --repo "${{ github.repository }}"
           fi

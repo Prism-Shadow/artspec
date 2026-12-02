@@ -5,6 +5,12 @@ import type { ArtspecConfig, RfcConfig } from "../config.js";
 import { DEFAULT_CONFIG } from "../config.js";
 import { compareSemver, isSemver } from "../semver.js";
 import {
+  extractPrimaryRfcFiles,
+  formatRfcOwner,
+  planRfcNumberAllocation,
+  type OpenRfcClaim,
+} from "./allocate.js";
+import {
   listTaxonomyGroupPaths,
   resolveTaxonomyCategory,
   type RfcTreeSpec,
@@ -226,6 +232,10 @@ export interface CheckRfcsOptions {
   prBody?: string;
   /** Optional taxonomy specification (`<rfcs.dir>/taxonomy.json`); when provided, uncategorized RFCs fail validation. */
   taxonomy?: readonly RfcTreeSpec[];
+  /** Optional OPEN `request-for-comments` PR claims for cross-PR RFC number collision detection (lower PR number wins). */
+  openPrClaims?: readonly OpenRfcClaim[];
+  /** Current PR number when checking a pull request branch (`null` / omitted when no PR is open yet). */
+  currentPrNumber?: number | null;
 }
 
 /**
@@ -452,6 +462,39 @@ export function checkRfcs(
   for (const [number, names] of numbers) {
     if (names.length > 1 && !rfcs.duplicateAllowed.includes(number)) {
       errors.push(`${rfcs.prefix}-${number} is used by ${names.join(", ")}`);
+    }
+  }
+
+  // Retired number & cross-PR number collision check for newly introduced RFCs
+  const openPrClaims = "openPrClaims" in options ? options.openPrClaims : undefined;
+  const currentPrNumber = "currentPrNumber" in options ? (options.currentPrNumber ?? null) : null;
+  const retiredSet = new Set(
+    (rfcs.retiredNumbers ?? []).map((n) => n.replace(/^\D+/, "").padStart(4, "0")),
+  );
+  if (base && (openPrClaims !== undefined || retiredSet.size > 0)) {
+    const localNewRfcs = extractPrimaryRfcFiles(
+      [...primaryDocs.values()].map((d) => d.name).filter((name) => !base.has(name)),
+      rfcs.prefix,
+    );
+    if (localNewRfcs.length > 0) {
+      const plan = planRfcNumberAllocation({
+        prefix: rfcs.prefix,
+        landedFiles: base,
+        openPrClaims: openPrClaims ?? [],
+        retiredNumbers: rfcs.retiredNumbers ?? [],
+        localNewRfcs,
+        currentPrNumber,
+      });
+      for (const col of plan.localCollisions) {
+        // Avoid duplicating errors already caught by the local duplicate-number check against landed files.
+        if (col.winner.kind === "landed" && (numbers.get(col.rfcNumber)?.length ?? 0) > 1) {
+          continue;
+        }
+        const ownerDesc = formatRfcOwner(col.winner, rfcs.prefix);
+        errors.push(
+          `${col.fileName}: number ${rfcs.prefix}-${col.rfcNumber} is already claimed by ${ownerDesc}; run "npx artspec allocate-rfc --fix" to renumber to ${rfcs.prefix}-${col.recommendedNumber}`,
+        );
+      }
     }
   }
 
