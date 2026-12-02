@@ -1,6 +1,6 @@
 {
   "name": "@artspec/ui-astro",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Drop-in Astro components for ArtificialSpectrum (artspec) RFC metadata, PR stack index, and zero-conflict changelogs.",
   "license": "Apache-2.0",
   "type": "module",

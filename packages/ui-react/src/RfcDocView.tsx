@@ -5,7 +5,7 @@ import {
   type RfcDiffSource,
   type RfcMeta as RfcMetaData,
 } from "artspec/browser";
-import { RfcBilingualReader } from "./RfcBilingualReader.js";
+import { RfcBilingualReader, type BilingualPrimary } from "./RfcBilingualReader.js";
 import { RfcChanges } from "./RfcChanges.js";
 import {
   RfcDiffPanel,
@@ -19,8 +19,11 @@ import { RfcShell, type RfcShellProps } from "./RfcShell.js";
 export interface RfcDocBilingualConfig {
   enRaw: string;
   zhRaw: string;
+  titleEn?: string;
   titleZh?: string;
   label?: string;
+  enFirstLabel?: string;
+  zhFirstLabel?: string;
 }
 
 export interface RfcDocViewProps extends Omit<RfcShellProps, "children"> {
@@ -67,7 +70,7 @@ export function RfcDocView({
 }: RfcDocViewProps) {
   const [activeDiffId, setActiveDiffId] = useState<string | null>(null);
   const [activeHunkIdx, setActiveHunkIdx] = useState(-1);
-  const [bilingualOn, setBilingualOn] = useState(false);
+  const [bilingualMode, setBilingualMode] = useState<BilingualPrimary | null>(null);
 
   const versions = useMemo(
     () => diffSources.filter((s) => s.kind === "version"),
@@ -77,20 +80,25 @@ export function RfcDocView({
   const currentVersion = versions[0];
   const hasDiff = openPrs.length > 0 || versions.length > 1;
 
-  // Reset diff selection when navigating between RFCs and respect `?diff=...` deep links.
+  // Reset diff selection when navigating between RFCs and respect `?diff=...` / `?bilingual=en|zh` deep links.
   useEffect(() => {
     if (typeof window === "undefined") {
       setActiveDiffId(null);
       setActiveHunkIdx(-1);
       return;
     }
-    const diffParam = new URLSearchParams(window.location.search).get("diff");
+    const params = new URLSearchParams(window.location.search);
+    const diffParam = params.get("diff");
     if (diffParam && diffSources.some((s) => s.id === diffParam)) {
       setActiveDiffId(diffParam);
     } else if (diffParam === "1" && (openPrs[0] || versions[1])) {
       setActiveDiffId((openPrs[0] ?? versions[1])!.id);
     } else {
       setActiveDiffId(null);
+    }
+    const biParam = params.get("bilingual");
+    if (biParam === "en" || biParam === "zh") {
+      setBilingualMode(biParam);
     }
     setActiveHunkIdx(-1);
   }, [shellProps.activeId, diffSources, openPrs, versions]);
@@ -163,36 +171,87 @@ export function RfcDocView({
   );
 
   const bilingualLabel = bilingual?.label ?? (locale === "zh" ? "中英对照" : "Bilingual");
+  const enFirstLabel = bilingual?.enFirstLabel ?? "EN → 中";
+  const zhFirstLabel = bilingual?.zhFirstLabel ?? "中 → EN";
+  const isBilingualActive = Boolean(bilingual && bilingualMode && !activeDiff);
+  const displayTitle = isBilingualActive
+    ? bilingualMode === "zh"
+      ? (bilingual?.titleZh ?? title)
+      : (bilingual?.titleEn ?? title)
+    : title;
+  const subtitleTitle = isBilingualActive
+    ? bilingualMode === "zh"
+      ? bilingual?.titleEn
+      : bilingual?.titleZh
+    : undefined;
 
   return (
     <RfcShell {...shellProps} tocSlot={effectiveTocSlot}>
       <header>
         <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
           <div className="min-w-0">
-            <h1 className="text-3xl font-semibold tracking-tight text-balance">{title}</h1>
-            {bilingualOn && bilingual?.titleZh && bilingual.titleZh !== title ? (
+            <h1 className="text-3xl font-semibold tracking-tight text-balance">{displayTitle}</h1>
+            {subtitleTitle && subtitleTitle !== displayTitle ? (
               <p className="mt-1.5 text-lg font-normal text-gray-500 dark:text-gray-400">
-                {bilingual.titleZh}
+                {subtitleTitle}
               </p>
             ) : null}
           </div>
           <div className="flex flex-wrap items-center gap-2 pt-1.5">
             {bilingual ? (
-              <button
-                type="button"
-                aria-pressed={bilingualOn && !activeDiff}
-                onClick={() => {
-                  setActiveDiffId(null);
-                  setBilingualOn((v) => !v);
-                }}
-                className={`inline-flex h-8 cursor-pointer items-center rounded-lg border px-2.5 text-xs font-medium transition-colors ${
-                  bilingualOn && !activeDiff
-                    ? "border-brand-500 bg-brand-50 text-brand-700 dark:border-brand-400 dark:bg-brand-950/50 dark:text-brand-300"
-                    : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50 hover:text-gray-950 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300 dark:hover:bg-gray-800 dark:hover:text-white"
-                }`}
-              >
-                {bilingualLabel}
-              </button>
+              isBilingualActive ? (
+                <div
+                  role="group"
+                  aria-label={bilingualLabel}
+                  className="inline-flex h-8 items-center rounded-lg border border-brand-500/60 bg-brand-50/70 p-0.5 font-mono text-xs dark:border-brand-400/50 dark:bg-brand-950/40"
+                >
+                  <button
+                    type="button"
+                    aria-pressed={bilingualMode === "en"}
+                    onClick={() => setBilingualMode("en")}
+                    className={`cursor-pointer rounded-md px-2 py-1 transition-colors ${
+                      bilingualMode === "en"
+                        ? "bg-white font-medium text-brand-700 shadow-xs dark:bg-gray-900 dark:text-brand-300"
+                        : "text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100"
+                    }`}
+                  >
+                    {enFirstLabel}
+                  </button>
+                  <button
+                    type="button"
+                    aria-pressed={bilingualMode === "zh"}
+                    onClick={() => setBilingualMode("zh")}
+                    className={`cursor-pointer rounded-md px-2 py-1 transition-colors ${
+                      bilingualMode === "zh"
+                        ? "bg-white font-medium text-brand-700 shadow-xs dark:bg-gray-900 dark:text-brand-300"
+                        : "text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100"
+                    }`}
+                  >
+                    {zhFirstLabel}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={locale === "zh" ? "退出中英对照" : "Exit bilingual view"}
+                    title={locale === "zh" ? "退出中英对照" : "Exit bilingual view"}
+                    onClick={() => setBilingualMode(null)}
+                    className="cursor-pointer rounded-md px-1.5 py-1 text-gray-500 transition-colors hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100"
+                  >
+                    ×
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  aria-pressed={false}
+                  onClick={() => {
+                    setActiveDiffId(null);
+                    setBilingualMode(locale === "zh" ? "zh" : "en");
+                  }}
+                  className="inline-flex h-8 cursor-pointer items-center rounded-lg border border-gray-200 bg-white px-2.5 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-50 hover:text-gray-950 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300 dark:hover:bg-gray-800 dark:hover:text-white"
+                >
+                  {bilingualLabel}
+                </button>
+              )
             ) : null}
             {hasDiff ? (
               <RfcDiffPicker
@@ -242,12 +301,13 @@ export function RfcDocView({
           </div>
           <RfcDiffPanel diff={activeDiff.result} activeHunkId={activeHunkId} />
         </div>
-      ) : bilingualOn && bilingual ? (
+      ) : isBilingualActive && bilingual && bilingualMode ? (
         <>
           <div className="mt-6">
             <RfcBilingualReader
               enRaw={bilingual.enRaw}
               zhRaw={bilingual.zhRaw}
+              primary={bilingualMode}
               stripHeaderFields
               stripChanges={Boolean(changes && changes.releases.length > 0)}
             />
