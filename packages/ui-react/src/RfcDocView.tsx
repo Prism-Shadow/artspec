@@ -5,7 +5,12 @@ import {
   type RfcDiffSource,
   type RfcMeta as RfcMetaData,
 } from "artspec/browser";
-import { RfcBilingualReader, type BilingualPrimary } from "./RfcBilingualReader.js";
+import {
+  RfcBilingualPicker,
+  RfcBilingualReader,
+  type BilingualPrimary,
+  type RfcBilingualPickerLabels,
+} from "./RfcBilingualReader.js";
 import { RfcChanges } from "./RfcChanges.js";
 import {
   RfcDiffPanel,
@@ -24,6 +29,7 @@ export interface RfcDocBilingualConfig {
   label?: string;
   enFirstLabel?: string;
   zhFirstLabel?: string;
+  labels?: RfcBilingualPickerLabels;
 }
 
 export interface RfcDocViewProps extends Omit<RfcShellProps, "children"> {
@@ -170,9 +176,6 @@ export function RfcDocView({
     tocSlot
   );
 
-  const bilingualLabel = bilingual?.label ?? (locale === "zh" ? "中英对照" : "Bilingual");
-  const enFirstLabel = bilingual?.enFirstLabel ?? "EN → 中";
-  const zhFirstLabel = bilingual?.zhFirstLabel ?? "中 → EN";
   const isBilingualActive = Boolean(bilingual && bilingualMode && !activeDiff);
   const displayTitle = isBilingualActive
     ? bilingualMode === "zh"
@@ -183,6 +186,14 @@ export function RfcDocView({
     ? bilingualMode === "zh"
       ? bilingual?.titleEn
       : bilingual?.titleZh
+    : undefined;
+  const bilingualPickerLabels: RfcBilingualPickerLabels | undefined = bilingual
+    ? {
+        ...(bilingual.label ? { button: bilingual.label } : {}),
+        ...(bilingual.enFirstLabel ? { enFirstShort: bilingual.enFirstLabel } : {}),
+        ...(bilingual.zhFirstLabel ? { zhFirstShort: bilingual.zhFirstLabel } : {}),
+        ...(bilingual.labels ?? {}),
+      }
     : undefined;
 
   return (
@@ -199,59 +210,15 @@ export function RfcDocView({
           </div>
           <div className="flex flex-wrap items-center gap-2 pt-1.5">
             {bilingual ? (
-              isBilingualActive ? (
-                <div
-                  role="group"
-                  aria-label={bilingualLabel}
-                  className="inline-flex h-8 items-center rounded-lg border border-brand-500/60 bg-brand-50/70 p-0.5 font-mono text-xs dark:border-brand-400/50 dark:bg-brand-950/40"
-                >
-                  <button
-                    type="button"
-                    aria-pressed={bilingualMode === "en"}
-                    onClick={() => setBilingualMode("en")}
-                    className={`cursor-pointer rounded-md px-2 py-1 transition-colors ${
-                      bilingualMode === "en"
-                        ? "bg-white font-medium text-brand-700 shadow-xs dark:bg-gray-900 dark:text-brand-300"
-                        : "text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100"
-                    }`}
-                  >
-                    {enFirstLabel}
-                  </button>
-                  <button
-                    type="button"
-                    aria-pressed={bilingualMode === "zh"}
-                    onClick={() => setBilingualMode("zh")}
-                    className={`cursor-pointer rounded-md px-2 py-1 transition-colors ${
-                      bilingualMode === "zh"
-                        ? "bg-white font-medium text-brand-700 shadow-xs dark:bg-gray-900 dark:text-brand-300"
-                        : "text-gray-600 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100"
-                    }`}
-                  >
-                    {zhFirstLabel}
-                  </button>
-                  <button
-                    type="button"
-                    aria-label={locale === "zh" ? "退出中英对照" : "Exit bilingual view"}
-                    title={locale === "zh" ? "退出中英对照" : "Exit bilingual view"}
-                    onClick={() => setBilingualMode(null)}
-                    className="cursor-pointer rounded-md px-1.5 py-1 text-gray-500 transition-colors hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100"
-                  >
-                    ×
-                  </button>
-                </div>
-              ) : (
-                <button
-                  type="button"
-                  aria-pressed={false}
-                  onClick={() => {
-                    setActiveDiffId(null);
-                    setBilingualMode(locale === "zh" ? "zh" : "en");
-                  }}
-                  className="inline-flex h-8 cursor-pointer items-center rounded-lg border border-gray-200 bg-white px-2.5 text-xs font-medium text-gray-700 transition-colors hover:bg-gray-50 hover:text-gray-950 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300 dark:hover:bg-gray-800 dark:hover:text-white"
-                >
-                  {bilingualLabel}
-                </button>
-              )
+              <RfcBilingualPicker
+                mode={activeDiff ? null : bilingualMode}
+                onSelect={(next) => {
+                  if (next) setActiveDiffId(null);
+                  setBilingualMode(next);
+                }}
+                locale={locale}
+                labels={bilingualPickerLabels}
+              />
             ) : null}
             {hasDiff ? (
               <RfcDiffPicker

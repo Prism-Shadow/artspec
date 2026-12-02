@@ -1,8 +1,122 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { computeBilingualPairs, type BilingualPair } from "artspec/browser";
 import { renderInlineMarkdownJsx, renderMdBlockJsx } from "./RfcDiffPanel.js";
 
 export type BilingualPrimary = "en" | "zh";
+
+export interface RfcBilingualPickerLabels {
+  button?: string;
+  off?: string;
+  enFirst?: string;
+  zhFirst?: string;
+  enFirstShort?: string;
+  zhFirstShort?: string;
+}
+
+export interface RfcBilingualPickerProps {
+  mode: BilingualPrimary | null;
+  onSelect: (mode: BilingualPrimary | null) => void;
+  locale?: "en" | "zh";
+  labels?: RfcBilingualPickerLabels;
+}
+
+/** Compact header dropdown for switching between Single language, EN-first bilingual, and ZH-first bilingual. */
+export function RfcBilingualPicker({
+  mode,
+  onSelect,
+  locale = "en",
+  labels = {},
+}: RfcBilingualPickerProps) {
+  const [open, setOpen] = useState(false);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onDocClick);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDocClick);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  const lBtn = labels.button ?? (locale === "zh" ? "中英对照" : "Bilingual");
+  const lOff = labels.off ?? (locale === "zh" ? "关闭（单语阅读）" : "Off (Single language)");
+  const lEnShort = labels.enFirstShort ?? "EN → 中";
+  const lZhShort = labels.zhFirstShort ?? "中 → EN";
+  const lEnOption =
+    labels.enFirst ?? (locale === "zh" ? "EN → 中（英文优先）" : "EN → 中 (English first)");
+  const lZhOption =
+    labels.zhFirst ?? (locale === "zh" ? "中 → EN（中文优先）" : "中 → EN (Chinese first)");
+
+  const triggerText =
+    mode === "en" ? `${lBtn} · ${lEnShort}` : mode === "zh" ? `${lBtn} · ${lZhShort}` : lBtn;
+
+  const choose = (val: BilingualPrimary | null) => {
+    setOpen(false);
+    onSelect(val);
+  };
+
+  const itemCls = (selected: boolean) =>
+    `flex w-full cursor-pointer items-center justify-between gap-2 rounded-md px-2.5 py-1.5 text-left font-mono text-xs transition-colors ${
+      selected
+        ? "bg-gray-100 font-medium text-gray-900 dark:bg-gray-800 dark:text-gray-100"
+        : "text-gray-600 hover:bg-gray-50 hover:text-gray-900 dark:text-gray-400 dark:hover:bg-gray-900 dark:hover:text-gray-100"
+    }`;
+
+  return (
+    <div ref={rootRef} className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        aria-haspopup="menu"
+        className={`inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 font-mono text-xs transition-colors ${
+          mode
+            ? "border-brand-500 bg-brand-50 text-brand-700 dark:border-brand-400 dark:bg-brand-950/50 dark:text-brand-300"
+            : "border-gray-200 bg-white text-gray-700 hover:bg-gray-50 hover:text-gray-950 dark:border-gray-800 dark:bg-gray-900 dark:text-gray-300 dark:hover:bg-gray-800 dark:hover:text-white"
+        }`}
+      >
+        <span>{triggerText}</span>
+        <svg
+          viewBox="0 0 16 16"
+          width="10"
+          height="10"
+          fill="currentColor"
+          className="opacity-60"
+          aria-hidden="true"
+        >
+          <path d="M4.427 6.427a.75.75 0 0 1 1.06 0L8 8.94l2.513-2.513a.75.75 0 1 1 1.06 1.06l-3.043 3.044a.75.75 0 0 1-1.06 0L4.427 7.487a.75.75 0 0 1 0-1.06Z" />
+        </svg>
+      </button>
+
+      {open ? (
+        <div
+          role="menu"
+          className="absolute right-0 z-30 mt-1.5 w-56 rounded-lg border border-gray-200 bg-white p-1.5 shadow-lg dark:border-gray-800 dark:bg-gray-950"
+        >
+          <button type="button" role="menuitem" onClick={() => choose(null)} className={itemCls(!mode)}>
+            <span>{lOff}</span>
+          </button>
+          <div className="mt-1.5 space-y-0.5 border-t border-gray-200 pt-1.5 dark:border-gray-800">
+            <button type="button" role="menuitem" onClick={() => choose("en")} className={itemCls(mode === "en")}>
+              <span>{lEnOption}</span>
+            </button>
+            <button type="button" role="menuitem" onClick={() => choose("zh")} className={itemCls(mode === "zh")}>
+              <span>{lZhOption}</span>
+            </button>
+          </div>
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
 export interface RfcBilingualReaderProps {
   enRaw: string;
