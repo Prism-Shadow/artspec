@@ -509,28 +509,47 @@ export function checkRfcs(
       }
     };
     collectExplicit(taxonomy);
-    const allPrimaryIds = new Set(primaryDocs.keys());
+    const knownParentIds = new Set(primaryDocs.keys());
+    for (const claim of openPrClaims ?? []) {
+      knownParentIds.add(claim.rfcId);
+    }
     const validGroups = listTaxonomyGroupPaths(taxonomy);
     const groupHint =
       validGroups.length > 0
         ? ` (valid groups: ${validGroups.join(", ")}, or a parent ${rfcs.prefix}-NNNN)`
         : "";
 
+    const resolvedTarget = new Map<string, string>();
     for (const [baseName, { name, text }] of primaryDocs) {
       const declaredCategory = extractRfcCategory(text);
       if (declaredCategory) {
-        const resolved = resolveTaxonomyCategory(declaredCategory, taxonomy, allPrimaryIds);
+        const resolved = resolveTaxonomyCategory(declaredCategory, taxonomy, knownParentIds);
         if (!resolved || resolved === baseName) {
-          errors.push(
-            `${name}: unknown Category "${declaredCategory}"${groupHint}`,
-          );
+          errors.push(`${name}: unknown Category "${declaredCategory}"${groupHint}`);
+        } else {
+          resolvedTarget.set(baseName, resolved);
         }
         continue;
       }
       if (!explicitIds.has(baseName)) {
         errors.push(
-          `${name}: uncategorized RFC — add "- Category: <group or parent RFC>" to the header${groupHint} or register it in ${rfcs.dir}/taxonomy.json`,
+          `${name}: uncategorized RFC — add "- Category: <group or parent ${rfcs.prefix}-NNNN>" to the header${groupHint}`,
         );
+      }
+    }
+
+    // Reject circular `- Category:` parent chains (e.g. A -> B -> A)
+    for (const [baseName, { name }] of primaryDocs) {
+      if (!resolvedTarget.has(baseName)) continue;
+      const seen = new Set<string>([baseName]);
+      let cur: string | undefined = resolvedTarget.get(baseName);
+      while (cur && resolvedTarget.has(cur)) {
+        if (seen.has(cur)) {
+          errors.push(`${name}: circular Category reference involving ${cur}`);
+          break;
+        }
+        seen.add(cur);
+        cur = resolvedTarget.get(cur);
       }
     }
   }

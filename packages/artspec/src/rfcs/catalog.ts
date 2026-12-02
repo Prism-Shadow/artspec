@@ -475,6 +475,8 @@ interface TaxonomyIndex {
   targetKeyByToken: Map<string, string>;
   /** Maps canonical spec key -> ancestor chain of specs from root down to that key. */
   specPathByKey: Map<string, RfcTreeSpec[]>;
+  /** Declared sibling order index of every spec key within its parent list. */
+  specOrderByKey: Map<string, number>;
   groupPaths: string[];
 }
 
@@ -482,6 +484,7 @@ function indexTaxonomySpecs(specs: readonly RfcTreeSpec[]): TaxonomyIndex {
   const explicitRfcIds = new Set<string>();
   const targetKeyByToken = new Map<string, string>();
   const specPathByKey = new Map<string, RfcTreeSpec[]>();
+  const specOrderByKey = new Map<string, number>();
   const groupPaths: string[] = [];
 
   const register = (token: string, key: string) => {
@@ -495,9 +498,10 @@ function indexTaxonomySpecs(specs: readonly RfcTreeSpec[]): TaxonomyIndex {
     labelPath: string[],
     keyPath: string[],
   ) => {
-    for (const spec of list) {
+    list.forEach((spec, orderIdx) => {
       const chain = [...ancestors, spec];
       specPathByKey.set(spec.key, chain);
+      specOrderByKey.set(spec.key, orderIdx);
       const nextKeyPath = [...keyPath, spec.key];
       const nextLabelPath = spec.label ? [...labelPath, spec.label] : labelPath;
 
@@ -519,11 +523,11 @@ function indexTaxonomySpecs(specs: readonly RfcTreeSpec[]): TaxonomyIndex {
       if (spec.children?.length) {
         visit(spec.children, chain, nextLabelPath, nextKeyPath);
       }
-    }
+    });
   };
 
   visit(specs, [], [], []);
-  return { explicitRfcIds, targetKeyByToken, specPathByKey, groupPaths };
+  return { explicitRfcIds, targetKeyByToken, specPathByKey, specOrderByKey, groupPaths };
 }
 
 /** Return the human-readable group paths defined in a taxonomy specification (for validation messages). */
@@ -572,12 +576,15 @@ export function resolveTaxonomyCategory(
 export function findUncategorizedRfcs(
   entries: readonly RfcEntry[],
   specs: readonly RfcTreeSpec[],
+  fallbackCategories?: Readonly<Record<string, string>>,
 ): RfcEntry[] {
   const idx = indexTaxonomySpecs(specs);
   const allIds = new Set(entries.map((e) => e.id));
   return entries.filter((entry) => {
     if (idx.explicitRfcIds.has(entry.id)) return false;
-    const target = resolveTaxonomyCategory(entry.category, specs, allIds);
+    const category =
+      entry.category ?? fallbackCategories?.[entry.id] ?? fallbackCategories?.[entry.number];
+    const target = resolveTaxonomyCategory(category, specs, allIds);
     return !target || target === entry.id;
   });
 }
@@ -607,6 +614,8 @@ export function buildRfcTreeFromSpec(
     fallbackGroupKey?: string;
     fallbackGroupLabel?: string;
     disallowUncategorized?: boolean;
+    /** Optional fallback category map (`rfcId` or `rfcNumber` -> group path or parent RFC) for legacy PRs without `- Category:`. */
+    fallbackCategories?: Readonly<Record<string, string>>;
   },
 ): RfcCatalogTreeNode[] {
   const byId = new Map(entries.map((entry) => [entry.id, entry]));
@@ -640,6 +649,20 @@ export function buildRfcTreeFromSpec(
 
   const tree = specs.map(buildNode).filter((node): node is RfcCatalogTreeNode => node !== null);
 
+  const insertInSpecOrder = (list: RfcCatalogTreeNode[], node: RfcCatalogTreeNode): void => {
+    const order = idx.specOrderByKey.get(node.key);
+    if (order === undefined) {
+      list.push(node);
+      return;
+    }
+    const insertAt = list.findIndex((existing) => {
+      const existingOrder = idx.specOrderByKey.get(existing.key);
+      return existingOrder !== undefined && existingOrder > order;
+    });
+    if (insertAt === -1) list.push(node);
+    else list.splice(insertAt, 0, node);
+  };
+
   const ensureSpecNode = (targetKey: string): RfcCatalogTreeNode | null => {
     const existing = nodeByKey.get(targetKey);
     if (existing) return existing;
@@ -659,7 +682,7 @@ export function buildRfcTreeFromSpec(
           children: [],
         };
         nodeByKey.set(node.key, node);
-        parentList.push(node);
+        insertInSpecOrder(parentList, node);
       }
       if (!node.children) node.children = [];
       parentList = node.children;
@@ -669,12 +692,16 @@ export function buildRfcTreeFromSpec(
   };
 
   // Place entries declaring `- Category:` / `- Parent:` (iterating so child-of-categorized-RFC works too).
+  const fallbackCats = options?.fallbackCategories;
   let progress = true;
   while (progress) {
     progress = false;
     for (const entry of entries) {
-      if (placed.has(entry.id) || !entry.category) continue;
-      const targetKey = resolveTaxonomyCategory(entry.category, specs, allIds);
+      if (placed.has(entry.id)) continue;
+      const category =
+        entry.category ?? fallbackCats?.[entry.id] ?? fallbackCats?.[entry.number];
+      if (!category) continue;
+      const targetKey = resolveTaxonomyCategory(category, specs, allIds);
       if (!targetKey || targetKey === entry.id) continue;
       const targetNode = ensureSpecNode(targetKey);
       if (!targetNode) continue;

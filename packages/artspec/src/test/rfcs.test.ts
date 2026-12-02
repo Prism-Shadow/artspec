@@ -1068,3 +1068,77 @@ test("deterministic RFC number allocation picks first unused number, resolves co
     rmSync(tmp, { recursive: true, force: true });
   }
 });
+
+test("group-only taxonomy.json preserves declared group order, resolves multi-level parent RFC categories, and rejects cycles", () => {
+  const groupOnlyTaxonomy = [
+    { key: "meta", label: "Meta" },
+    { key: "modules-and-plugins", label: "Modules & Plugins" },
+    {
+      key: "harness",
+      label: "Harness",
+      children: [
+        { key: "observability", label: "Observability" },
+        { key: "agent", label: "Agent" },
+        { key: "runtime", label: "Runtime" },
+      ],
+    },
+  ];
+
+  const docs = {
+    "rfcs/PRFC-0001-module.md": "# PRFC-0001 Module\n\n- Category: Modules & Plugins\n\n## Summary\n\nM.\n\n## Changes\n\n### v1.0.0\n\n- Init.\n",
+    "rfcs/PRFC-0002-hmr.md": "# PRFC-0002 HMR\n\n- Category: Harness / Runtime\n\n## Summary\n\nH.\n\n## Changes\n\n### v1.0.0\n\n- Init.\n",
+    "rfcs/PRFC-0014-workflow.md": "# PRFC-0014 Workflow\n\n- Category: Harness / Agent\n\n## Summary\n\nW.\n\n## Changes\n\n### v1.0.0\n\n- Init.\n",
+    "rfcs/PRFC-0020-workbench.md": "# PRFC-0020 Workbench\n\n- Category: PRFC-0014\n\n## Summary\n\nWB.\n\n## Changes\n\n### v1.0.0\n\n- Init.\n",
+    "rfcs/PRFC-0022-invariant.md": "# PRFC-0022 Invariant\n\n- Category: Meta\n\n## Summary\n\nI.\n\n## Changes\n\n### v1.0.0\n\n- Init.\n",
+  };
+  const entries = buildRfcIndex(
+    docs,
+    [
+      {
+        number: 1957,
+        title: "legacy open without category",
+        url: "https://github.com/org/repo/pull/1957",
+        status: "open",
+        baseRefName: "main",
+        headRefOid: "sha-1957",
+        rfcs: [{ id: "PRFC-0027-legacy", number: "PRFC-0027", title: "PRFC-0027 Legacy" }],
+      },
+    ],
+    { prefix: "PRFC" },
+  );
+
+  const fallbackCategories = { "PRFC-0027": "PRFC-0001" };
+  assert.deepEqual(findUncategorizedRfcs(entries, groupOnlyTaxonomy, fallbackCategories), []);
+  const tree = buildRfcTreeFromSpec(entries, groupOnlyTaxonomy, {
+    disallowUncategorized: true,
+    fallbackCategories,
+  });
+
+  // Declared group order (Meta -> Modules & Plugins -> Harness, and Agent -> Runtime inside Harness) is preserved
+  // even though PRFC-0001 (Modules) and PRFC-0002 (Runtime) sort before PRFC-0014 (Agent) and PRFC-0022 (Meta).
+  assert.deepEqual(tree.map((n) => n.key), ["meta", "modules-and-plugins", "harness"]);
+  const harness = tree.find((n) => n.key === "harness")!;
+  assert.deepEqual(harness.children?.map((n) => n.key), ["agent", "runtime"]);
+
+  // Multi-level parent RFC nesting: Harness -> Agent -> PRFC-0014 -> PRFC-0020
+  const agent = harness.children![0]!;
+  assert.equal(agent.children?.[0]?.key, "PRFC-0014-workflow");
+  assert.equal(agent.children?.[0]?.children?.[0]?.key, "PRFC-0020-workbench");
+
+  // Fallback category nests legacy PRFC-0027 under PRFC-0001
+  const modules = tree.find((n) => n.key === "modules-and-plugins")!;
+  assert.equal(modules.children?.[0]?.children?.[0]?.key, "PRFC-0027-legacy");
+
+  // Cycle detection in checkRfcs
+  const cycA = "# PRFC-0030 A\n\n- Category: PRFC-0031\n\n## Summary\n\nA.\n\n## Changes\n\n### v1.0.0\n\n- Init.\n";
+  const cycB = "# PRFC-0031 B\n\n- Category: PRFC-0030\n\n## Summary\n\nB.\n\n## Changes\n\n### v1.0.0\n\n- Init.\n";
+  const cycErrs = checkRfcs(
+    new Map([
+      ["PRFC-0030-a.md", cycA],
+      ["PRFC-0031-b.md", cycB],
+    ]),
+    null,
+    { languages: ["en"], rfcs: { prefix: "PRFC" }, taxonomy: groupOnlyTaxonomy },
+  );
+  assert.ok(cycErrs.some((e) => e.includes("circular Category reference")));
+});
