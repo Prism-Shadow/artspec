@@ -24,6 +24,7 @@ function renderPair(pair: BilingualPair, idx: number) {
   }
 
   if (en!.kind === "heading" && zh!.kind === "heading" && en!.level === zh!.level) {
+    const sameHeading = en!.text.trim().toLowerCase() === zh!.text.trim().toLowerCase();
     const cls =
       en!.level === 2
         ? "mt-8 mb-3 flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-gray-200 pb-2 text-xl font-semibold tracking-tight text-gray-900 dark:border-gray-800 dark:text-gray-100"
@@ -33,9 +34,11 @@ function renderPair(pair: BilingualPair, idx: number) {
     const inner = (
       <>
         <span>{renderInlineMarkdownJsx(en!.text, `${key}-en`)}</span>
-        <span className="text-[0.82em] font-normal text-gray-500 dark:text-gray-400">
-          {renderInlineMarkdownJsx(zh!.text, `${key}-zh`)}
-        </span>
+        {!sameHeading ? (
+          <span className="text-[0.82em] font-normal text-gray-500 dark:text-gray-400">
+            {renderInlineMarkdownJsx(zh!.text, `${key}-zh`)}
+          </span>
+        ) : null}
       </>
     );
     if (en!.level === 2) return <h2 key={key} id={en!.id} className={cls}>{inner}</h2>;

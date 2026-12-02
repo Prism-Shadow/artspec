@@ -108,8 +108,19 @@ function lcsMatrix(a: readonly string[], b: readonly string[]): Uint32Array {
 
 function tokenizeRich(str: string): string[] {
   const re =
-    /`[^`]+`|\[[^\]]+\]\([^)]+\)|[\u4e00-\u9fff\u3040-\u30ff]|[A-Za-z0-9_]+|\s+|[^\sA-Za-z0-9_\u4e00-\u9fff\u3040-\u30ff]/g;
+    /`[^`]+`|\[[^\]]+\]\([^)]+\)|\*\*[^*]+\*\*|[\u4e00-\u9fff\u3040-\u30ff]|[A-Za-z0-9_]+|\s+|[^\sA-Za-z0-9_\u4e00-\u9fff\u3040-\u30ff]/g;
   return str.match(re) ?? [];
+}
+
+/** Ratio of shared non-whitespace tokens (0..1) to decide inline word diff vs. clean block replacement. */
+function richTokenSimilarity(oldStr: string, newStr: string): number {
+  const a = tokenizeRich(oldStr).filter((t) => t.trim().length > 0);
+  const b = tokenizeRich(newStr).filter((t) => t.trim().length > 0);
+  const maxLen = Math.max(a.length, b.length);
+  if (maxLen === 0) return 1;
+  if (a.length * b.length > 50_000) return 0;
+  const dp = lcsMatrix(a, b);
+  return (dp[0] ?? 0) / maxLen;
 }
 
 /** Compute word/CJK/code/link-aware inline diff spans between two strings. */
@@ -187,11 +198,16 @@ export function parseRfcMdBlocks(
   if (stripHeaderFields) {
     while (i < lines.length) {
       const t = lines[i]!.trim();
-      if (t === "" || /^##\s+/.test(t)) break;
-      if (!/^[-*]\s+([^:：]+)[:：]\s*(.+)$/.test(t) && !/^>\s*\*\*(?:Rev|修订|Source|来源)\*\*/i.test(t)) {
-        break;
+      if (/^##\s+/.test(t)) break;
+      if (
+        t === "" ||
+        /^[-*]\s+([^:：]+)[:：]\s*(.+)$/.test(t) ||
+        /^>\s*(?:-\s*)?\*\*(?:Rev|修订|Source|来源|Unmerged revision|未合并修订)\*\*/i.test(t)
+      ) {
+        i++;
+        continue;
       }
-      i++;
+      break;
     }
   }
 
@@ -515,18 +531,26 @@ export function computeRichRfcDiff(
           });
         } else if (db.kind === "paragraph" && ab.kind === "paragraph") {
           const hunkId = nextHunk("mod", snippet(ab.text));
-          pairedByAdd.set(ai, {
-            status: "mod-paragraph",
-            hunkId,
-            spans: computeRichInlineSpans(db.text, ab.text),
-          });
+          if (richTokenSimilarity(db.text, ab.text) < 0.35) {
+            pairedByAdd.set(ai, { status: "mod-replace", hunkId, oldBlock: db, newBlock: ab });
+          } else {
+            pairedByAdd.set(ai, {
+              status: "mod-paragraph",
+              hunkId,
+              spans: computeRichInlineSpans(db.text, ab.text),
+            });
+          }
         } else if (db.kind === "blockquote" && ab.kind === "blockquote") {
           const hunkId = nextHunk("mod", snippet(ab.text));
-          pairedByAdd.set(ai, {
-            status: "mod-blockquote",
-            hunkId,
-            spans: computeRichInlineSpans(db.text, ab.text),
-          });
+          if (richTokenSimilarity(db.text, ab.text) < 0.35) {
+            pairedByAdd.set(ai, { status: "mod-replace", hunkId, oldBlock: db, newBlock: ab });
+          } else {
+            pairedByAdd.set(ai, {
+              status: "mod-blockquote",
+              hunkId,
+              spans: computeRichInlineSpans(db.text, ab.text),
+            });
+          }
         } else {
           const hunkId = nextHunk("mod", blockSummary(ab));
           pairedByAdd.set(ai, { status: "mod-replace", hunkId, oldBlock: db, newBlock: ab });
