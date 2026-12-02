@@ -24,6 +24,8 @@ export interface RfcConfig {
   forbidHandKeptHeaders: boolean;
   forbidCodeLinks: boolean;
   requirePrChecklist: boolean;
+  /** Require every RFC to declare `- Category:` in its header (auto-enabled when landed RFCs already use `- Category:`). */
+  requireCategory?: boolean;
   duplicateAllowed: string[];
   /** Permanently retired 4-digit RFC numbers (e.g. `["0013"]`) that are never allocated. */
   retiredNumbers: string[];

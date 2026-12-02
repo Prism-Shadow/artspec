@@ -552,6 +552,67 @@ export function checkRfcs(
         cur = resolvedTarget.get(cur);
       }
     }
+  } else {
+    // Taxonomy-free `- Category:` validation: enabled explicitly via `rfcs.requireCategory`
+    // or automatically when existing RFCs in the repo already declare `- Category:`.
+    const knownParentIds = new Set(primaryDocs.keys());
+    for (const claim of openPrClaims ?? []) {
+      knownParentIds.add(claim.rfcId);
+    }
+    const categoryById = new Map<string, string>();
+    for (const [baseName, { text }] of primaryDocs) {
+      const cat = extractRfcCategory(text);
+      if (cat) categoryById.set(baseName, cat);
+    }
+    const enforceCategory =
+      rfcs.requireCategory === true ||
+      (rfcs.requireCategory !== false && categoryById.size > 0);
+    const parentNumRe = new RegExp(`\\b(${escapeRe(rfcs.prefix)}-\\d+)\\b`, "i");
+
+    if (enforceCategory) {
+      const parentTarget = new Map<string, string>();
+      for (const [baseName, { name }] of primaryDocs) {
+        const declared = categoryById.get(baseName);
+        if (!declared) {
+          errors.push(
+            `${name}: uncategorized RFC — add "- Category: <group or parent ${rfcs.prefix}-NNNN>" to the header`,
+          );
+          continue;
+        }
+        const m = parentNumRe.exec(declared);
+        if (m?.[1]) {
+          const targetNum = m[1].toUpperCase();
+          let matchedId: string | null = null;
+          for (const id of knownParentIds) {
+            if (id.toUpperCase() === targetNum || id.toUpperCase().startsWith(`${targetNum}-`)) {
+              matchedId = id;
+              break;
+            }
+          }
+          if (!matchedId || matchedId === baseName) {
+            errors.push(
+              `${name}: unknown parent RFC "${declared}" in Category`,
+            );
+          } else {
+            parentTarget.set(baseName, matchedId);
+          }
+        }
+      }
+
+      for (const [baseName, { name }] of primaryDocs) {
+        if (!parentTarget.has(baseName)) continue;
+        const seen = new Set<string>([baseName]);
+        let cur: string | undefined = parentTarget.get(baseName);
+        while (cur && parentTarget.has(cur)) {
+          if (seen.has(cur)) {
+            errors.push(`${name}: circular Category reference involving ${cur}`);
+            break;
+          }
+          seen.add(cur);
+          cur = parentTarget.get(cur);
+        }
+      }
+    }
   }
 
   // PR description attestation checklist (when prBody is supplied and any RFC file was touched)

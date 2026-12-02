@@ -577,6 +577,7 @@ export function findUncategorizedRfcs(
   entries: readonly RfcEntry[],
   specs: readonly RfcTreeSpec[],
   fallbackCategories?: Readonly<Record<string, string>>,
+  options?: { allowDynamicGroups?: boolean },
 ): RfcEntry[] {
   const idx = indexTaxonomySpecs(specs);
   const allIds = new Set(entries.map((e) => e.id));
@@ -584,8 +585,13 @@ export function findUncategorizedRfcs(
     if (idx.explicitRfcIds.has(entry.id)) return false;
     const category =
       entry.category ?? fallbackCategories?.[entry.id] ?? fallbackCategories?.[entry.number];
+    if (!category?.trim()) return true;
     const target = resolveTaxonomyCategory(category, specs, allIds);
-    return !target || target === entry.id;
+    if (target && target !== entry.id) return false;
+    if (options?.allowDynamicGroups && !/\b[A-Z][A-Z0-9_-]*-\d+\b/i.test(category)) {
+      return false;
+    }
+    return true;
   });
 }
 
@@ -616,6 +622,8 @@ export function buildRfcTreeFromSpec(
     disallowUncategorized?: boolean;
     /** Optional fallback category map (`rfcId` or `rfcNumber` -> group path or parent RFC) for legacy PRs without `- Category:`. */
     fallbackCategories?: Readonly<Record<string, string>>;
+    /** When true, free-form `- Category: Group / Subgroup` paths not pre-declared in `specs` create group nodes dynamically. */
+    allowDynamicGroups?: boolean;
   },
 ): RfcCatalogTreeNode[] {
   const byId = new Map(entries.map((entry) => [entry.id, entry]));
@@ -691,8 +699,54 @@ export function buildRfcTreeFromSpec(
     return current;
   };
 
+  const ensureDynamicGroupPath = (category: string): RfcCatalogTreeNode | null => {
+    const parts = category
+      .split("/")
+      .map((s) => s.trim().replace(/^`([^`]+)`$/, "$1"))
+      .filter(Boolean);
+    if (parts.length === 0) return null;
+    let parentList: RfcCatalogTreeNode[] = tree;
+    let prefixPath = "";
+    let current: RfcCatalogTreeNode | null = null;
+    for (const part of parts) {
+      const slug = part
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, "-")
+        .replace(/^-+|-+$/g, "");
+      const candidatePath = prefixPath ? `${prefixPath}/${part}` : part;
+      const matchedSpecKey = idx.targetKeyByToken.get(normalizeTaxonomyToken(candidatePath));
+      if (matchedSpecKey) {
+        const specNode = ensureSpecNode(matchedSpecKey);
+        if (specNode) {
+          if (!specNode.children) specNode.children = [];
+          parentList = specNode.children;
+          current = specNode;
+          prefixPath = candidatePath;
+          continue;
+        }
+      }
+      const key: string = prefixPath
+        ? `${current?.key ?? ""}/${slug || part.toLowerCase()}`
+        : slug || part.toLowerCase();
+      let node: RfcCatalogTreeNode | undefined =
+        nodeByKey.get(key) ??
+        parentList.find((n) => !n.entry && n.label?.toLowerCase() === part.toLowerCase());
+      if (!node) {
+        node = { key, label: part, children: [] };
+        nodeByKey.set(node.key, node);
+        parentList.push(node);
+      }
+      if (!node.children) node.children = [];
+      parentList = node.children;
+      current = node;
+      prefixPath = candidatePath;
+    }
+    return current;
+  };
+
   // Place entries declaring `- Category:` / `- Parent:` (iterating so child-of-categorized-RFC works too).
   const fallbackCats = options?.fallbackCategories;
+  const allowDynamicGroups = Boolean(options?.allowDynamicGroups);
   let progress = true;
   while (progress) {
     progress = false;
@@ -702,8 +756,15 @@ export function buildRfcTreeFromSpec(
         entry.category ?? fallbackCats?.[entry.id] ?? fallbackCats?.[entry.number];
       if (!category) continue;
       const targetKey = resolveTaxonomyCategory(category, specs, allIds);
-      if (!targetKey || targetKey === entry.id) continue;
-      const targetNode = ensureSpecNode(targetKey);
+      let targetNode: RfcCatalogTreeNode | null = null;
+      if (targetKey && targetKey !== entry.id) {
+        targetNode = ensureSpecNode(targetKey);
+      } else if (
+        allowDynamicGroups &&
+        !/\b[A-Z][A-Z0-9_-]*-\d+\b/i.test(category)
+      ) {
+        targetNode = ensureDynamicGroupPath(category);
+      }
       if (!targetNode) continue;
       const built = makeEntryTreeNode(entry);
       targetNode.children = [...(targetNode.children ?? []), built];

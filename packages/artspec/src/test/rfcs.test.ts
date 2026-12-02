@@ -1141,4 +1141,37 @@ test("group-only taxonomy.json preserves declared group order, resolves multi-le
     { languages: ["en"], rfcs: { prefix: "PRFC" }, taxonomy: groupOnlyTaxonomy },
   );
   assert.ok(cycErrs.some((e) => e.includes("circular Category reference")));
+
+  // Taxonomy-free mode: auto-enforces `- Category:` when repo RFCs use it, allows dynamic group paths, and validates parent RFC numbers
+  const dynEntries = buildRfcIndex(
+    {
+      ...docs,
+      "rfcs/PRFC-0050-sec.md": "# PRFC-0050 Security\n\n- Category: Harness / Security\n\n## Summary\n\nS.\n\n## Changes\n\n### v1.0.0\n\n- Init.\n",
+    },
+    [],
+    { prefix: "PRFC" },
+  );
+  assert.deepEqual(
+    findUncategorizedRfcs(dynEntries, groupOnlyTaxonomy, undefined, { allowDynamicGroups: true }),
+    [],
+  );
+  const dynTree = buildRfcTreeFromSpec(dynEntries, groupOnlyTaxonomy, {
+    disallowUncategorized: true,
+    allowDynamicGroups: true,
+  });
+  const dynHarness = dynTree.find((n) => n.key === "harness")!;
+  assert.ok(dynHarness.children?.some((c) => c.label === "Security"));
+
+  const noTaxMissing = checkRfcs(
+    new Map([
+      ["PRFC-0001-module.md", docs["rfcs/PRFC-0001-module.md"]],
+      ["PRFC-0099-orphan.md", "# PRFC-0099 Orphan\n\n## Summary\n\nO.\n\n## Changes\n\n### v1.0.0\n\n- Init.\n"],
+      ["PRFC-0098-bad-parent.md", "# PRFC-0098 Bad\n\n- Category: PRFC-9999\n\n## Summary\n\nB.\n\n## Changes\n\n### v1.0.0\n\n- Init.\n"],
+    ]),
+    null,
+    { languages: ["en"], rfcs: { prefix: "PRFC" } },
+  );
+  assert.equal(noTaxMissing.length, 2);
+  assert.ok(noTaxMissing.some((e) => e.includes("PRFC-0099-orphan.md") && e.includes("uncategorized RFC")));
+  assert.ok(noTaxMissing.some((e) => e.includes("PRFC-0098-bad-parent.md") && e.includes("unknown parent RFC")));
 });

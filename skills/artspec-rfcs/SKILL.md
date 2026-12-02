@@ -31,7 +31,7 @@ Read `artspec.config.json` at the repository root first to learn this repository
    - **Collision resolution**: if two open PRs pick the same RFC number, the **smaller PR number wins**. Re-run `npx artspec allocate-rfc --fix` on the losing PR branch to renumber its files and internal references to the next unused number.
    - **Mutually-exclusive PR labels**: `request-for-comments` marks PRs introducing a **new** RFC; `rfc-revision` marks PRs **revising** existing landed RFC(s). They are never applied to the same PR.
 3. **Immutable static header — NEVER write PR links or revisions by hand**:
-   - Keep only timeless metadata at the top: `Feature Name`, `Start Date`, `Category` (required when `<rfcs.dir>/taxonomy.json` exists — set in the RFC's own header to a group path from `taxonomy.json` or another RFC's number such as `PRFC-0003`; never add individual RFC IDs to `taxonomy.json`), and optional `Related` RFC links.
+   - Keep only timeless metadata at the top: `Feature Name`, `Start Date`, `Category` (declare `- Category:` directly in the RFC's own header as a category path like `Harness / Agent` or another RFC's number like `PRFC-0003`), and optional `Related` RFC links.
    - **Forbidden in headers**: `RFC PR`, `PRFC PR`, `Implementation PR`, `Updated by`, `Rev`, `修订`, or provenance blockquotes. CI rejects them.
    - The site computes **Version** (highest SemVer under `## Changes`), **Latest PR** and per-version release PRs (all PRs labeled `request-for-comments` or `rfc-revision` touching the RFC file), and **Updated** date automatically.
 4. **Optional `## Invariants`** (or localized heading configured in `rfcs.headings`):
