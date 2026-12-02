@@ -46,8 +46,58 @@ export interface RfcDocViewProps extends Omit<RfcShellProps, "children"> {
   /** Optional diff sources (open/draft PRs + SemVer git snapshots) powering inline JSX Diff Mode. */
   diffSources?: readonly RfcDiffSource[];
   diffLabels?: RfcDiffLabels;
-  /** Optional EN+ZH raw pair enabling the inline W3C-style bilingual reader toggle. */
+  /** Optional EN+ZH raw pair enabling the inline W3C-style bilingual reader dropdown. */
   bilingual?: RfcDocBilingualConfig;
+  /** Optional localStorage key for persisting bilingual mode (`"en"` | `"zh"`). Defaults to `"artspec-rfc-bilingual-mode"`. */
+  bilingualStorageKey?: string;
+}
+
+const DEFAULT_BILINGUAL_STORAGE_KEY = "artspec-rfc-bilingual-mode";
+
+function readStoredBilingual(storageKey: string): BilingualPrimary | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const val = window.localStorage.getItem(storageKey);
+    return val === "en" || val === "zh" ? val : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredBilingual(storageKey: string, mode: BilingualPrimary | null): void {
+  if (typeof window === "undefined") return;
+  try {
+    if (mode) window.localStorage.setItem(storageKey, mode);
+    else window.localStorage.removeItem(storageKey);
+  } catch {
+    // Ignore storage quota / private-mode errors.
+  }
+}
+
+function syncUrlParams(updates: Record<string, string | null>): void {
+  if (typeof window === "undefined") return;
+  try {
+    const url = new URL(window.location.href);
+    let changed = false;
+    for (const [key, value] of Object.entries(updates)) {
+      const current = url.searchParams.get(key);
+      if (value === null) {
+        if (url.searchParams.has(key)) {
+          url.searchParams.delete(key);
+          changed = true;
+        }
+      } else if (current !== value) {
+        url.searchParams.set(key, value);
+        changed = true;
+      }
+    }
+    if (changed) {
+      const next = `${url.pathname}${url.search}${url.hash}`;
+      window.history.replaceState(window.history.state, "", next);
+    }
+  } catch {
+    // Ignore malformed URL or restricted history environments.
+  }
 }
 
 function sourceTextForLocale(src: RfcDiffSource | undefined, locale: "en" | "zh"): string {
@@ -71,12 +121,19 @@ export function RfcDocView({
   diffSources = [],
   diffLabels,
   bilingual,
+  bilingualStorageKey = DEFAULT_BILINGUAL_STORAGE_KEY,
   tocSlot,
   ...shellProps
 }: RfcDocViewProps) {
   const [activeDiffId, setActiveDiffId] = useState<string | null>(null);
   const [activeHunkIdx, setActiveHunkIdx] = useState(-1);
-  const [bilingualMode, setBilingualMode] = useState<BilingualPrimary | null>(null);
+  const [bilingualMode, setBilingualMode] = useState<BilingualPrimary | null>(() => {
+    if (typeof window === "undefined") return null;
+    const param = new URLSearchParams(window.location.search).get("bilingual");
+    if (param === "en" || param === "zh") return param;
+    if (param === "off") return null;
+    return readStoredBilingual(bilingualStorageKey);
+  });
 
   const versions = useMemo(
     () => diffSources.filter((s) => s.kind === "version"),
@@ -86,7 +143,29 @@ export function RfcDocView({
   const currentVersion = versions[0];
   const hasDiff = openPrs.length > 0 || versions.length > 1;
 
-  // Reset diff selection when navigating between RFCs and respect `?diff=...` / `?bilingual=en|zh` deep links.
+  const selectDiff = useCallback((choice: string | null) => {
+    setActiveDiffId(choice);
+    setActiveHunkIdx(-1);
+    syncUrlParams({ diff: choice });
+  }, []);
+
+  const selectBilingual = useCallback(
+    (mode: BilingualPrimary | null) => {
+      if (mode) {
+        setActiveDiffId(null);
+        setActiveHunkIdx(-1);
+      }
+      setBilingualMode(mode);
+      writeStoredBilingual(bilingualStorageKey, mode);
+      syncUrlParams({
+        bilingual: mode,
+        ...(mode ? { diff: null } : {}),
+      });
+    },
+    [bilingualStorageKey],
+  );
+
+  // Sync URL & localStorage when navigating between RFCs (`?diff=...` and `?bilingual=en|zh|off`).
   useEffect(() => {
     if (typeof window === "undefined") {
       setActiveDiffId(null);
@@ -95,19 +174,30 @@ export function RfcDocView({
     }
     const params = new URLSearchParams(window.location.search);
     const diffParam = params.get("diff");
+    let resolvedDiff: string | null = null;
     if (diffParam && diffSources.some((s) => s.id === diffParam)) {
-      setActiveDiffId(diffParam);
+      resolvedDiff = diffParam;
     } else if (diffParam === "1" && (openPrs[0] || versions[1])) {
-      setActiveDiffId((openPrs[0] ?? versions[1])!.id);
-    } else {
-      setActiveDiffId(null);
+      resolvedDiff = (openPrs[0] ?? versions[1])!.id;
     }
-    const biParam = params.get("bilingual");
-    if (biParam === "en" || biParam === "zh") {
-      setBilingualMode(biParam);
-    }
+    setActiveDiffId(resolvedDiff);
     setActiveHunkIdx(-1);
-  }, [shellProps.activeId, diffSources, openPrs, versions]);
+
+    if (bilingual) {
+      const biParam = params.get("bilingual");
+      if (biParam === "en" || biParam === "zh") {
+        setBilingualMode(biParam);
+      } else if (biParam === "off") {
+        setBilingualMode(null);
+      } else {
+        const stored = readStoredBilingual(bilingualStorageKey);
+        setBilingualMode(stored);
+        if (stored && !resolvedDiff) {
+          syncUrlParams({ bilingual: stored });
+        }
+      }
+    }
+  }, [shellProps.activeId, diffSources, openPrs, versions, bilingual, bilingualStorageKey]);
 
   const activeDiff = useMemo(() => {
     if (!activeDiffId) return null;
@@ -165,10 +255,7 @@ export function RfcDocView({
       prUrl={activeDiff.prUrl}
       activeHunkIdx={activeHunkIdx}
       onJump={jumpToHunk}
-      onExit={() => {
-        setActiveDiffId(null);
-        setActiveHunkIdx(-1);
-      }}
+      onExit={() => selectDiff(null)}
       locale={locale}
       labels={diffLabels}
     />
@@ -212,10 +299,7 @@ export function RfcDocView({
             {bilingual ? (
               <RfcBilingualPicker
                 mode={activeDiff ? null : bilingualMode}
-                onSelect={(next) => {
-                  if (next) setActiveDiffId(null);
-                  setBilingualMode(next);
-                }}
+                onSelect={selectBilingual}
                 locale={locale}
                 labels={bilingualPickerLabels}
               />
@@ -224,10 +308,7 @@ export function RfcDocView({
               <RfcDiffPicker
                 sources={diffSources}
                 activeChoice={activeDiffId}
-                onSelect={(choice) => {
-                  setActiveDiffId(choice);
-                  setActiveHunkIdx(-1);
-                }}
+                onSelect={selectDiff}
                 locale={locale}
                 labels={diffLabels}
               />
@@ -256,10 +337,7 @@ export function RfcDocView({
               </span>
               <button
                 type="button"
-                onClick={() => {
-                  setActiveDiffId(null);
-                  setActiveHunkIdx(-1);
-                }}
+                onClick={() => selectDiff(null)}
                 className="cursor-pointer text-gray-500 hover:text-gray-900 dark:text-gray-400 dark:hover:text-gray-100"
               >
                 ×
