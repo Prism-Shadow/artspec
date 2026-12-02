@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  buildRfcDiffSources,
   buildRfcIndex,
   buildRfcSearchRecords,
   buildRfcTree,
@@ -9,11 +10,14 @@ import {
   checkRfcs,
   collapsibleRfcTreeKeys,
   compareSemver,
+  computeBilingualPairs,
   computeLineDiff,
   computeRfcMeta,
+  computeRichRfcDiff,
   countRfcTreeEntries,
   countRfcTreeStatuses,
   detectConfig,
+  extractAllRfcVersionSnapshots,
   extractRfcCategory,
   extractRfcChanges,
   extractRfcHeaderFields,
@@ -731,4 +735,91 @@ test("refreshRfcPrStatusCache discovers unlabeled open and draft RFC PRs via pag
   assert.equal(draft.status, "draft");
   assert.equal(draft.rfcs[0]?.category, "Harness / Agent");
   assert.equal(cache.prs.find((p) => p.number === 2029), undefined, "non-RFC PRs must be ignored");
+});
+
+test("computeRichRfcDiff, computeBilingualPairs, buildRfcDiffSources, and batch git history", () => {
+  const oldMd = [
+    "# PRFC-0001 Module",
+    "",
+    "- Feature Name: `module`",
+    "",
+    "## Summary",
+    "[summary]: #summary",
+    "",
+    "One module system for the harness.",
+    "",
+    "- First item",
+    "- Old second item",
+  ].join("\n");
+
+  const newMd = [
+    "# PRFC-0001 Module",
+    "",
+    "- Feature Name: `module`",
+    "",
+    "## Summary",
+    "[summary]: #summary",
+    "",
+    "One unified module system for the harness.",
+    "",
+    "- First item",
+    "- New second item",
+    "- Added third item",
+  ].join("\n");
+
+  const diff = computeRichRfcDiff(oldMd, newMd);
+  assert.ok(diff.added > 0 && diff.removed > 0);
+  assert.ok(diff.hunks.length >= 2);
+  assert.equal(diff.hunks[0]?.section, "Summary");
+  assert.ok(diff.blocks.some((b) => b.status === "mod-paragraph"));
+  assert.ok(diff.blocks.some((b) => b.status === "mod-list"));
+  assert.ok(
+    !diff.blocks.some((b) => b.status === "equal" && b.block.kind === "paragraph" && b.block.text.includes("[summary]:")),
+    "standalone anchor reference definitions should be stripped",
+  );
+
+  const zhMd = [
+    "# PRFC-0001 模块",
+    "",
+    "## 摘要",
+    "",
+    "统一的模块系统。",
+    "",
+    "- 第一项",
+    "- 第二项",
+  ].join("\n");
+  const pairs = computeBilingualPairs(newMd, zhMd);
+  assert.equal(pairs[0]?.en?.kind, "heading");
+  assert.equal(pairs[0]?.zh?.kind, "heading");
+  assert.equal(pairs[1]?.en?.kind, "paragraph");
+  assert.equal(pairs[1]?.zh?.kind, "paragraph");
+
+  const sources = buildRfcDiffSources({
+    id: "PRFC-0001-module",
+    number: "PRFC-0001",
+    currentEnRaw: newMd,
+    enSnapshots: [
+      { version: "v1.1.0", date: "2026-12-01", raw: newMd },
+      { version: "v1.0.0", date: "2026-10-23", raw: oldMd },
+    ],
+    prRecords: [
+      {
+        number: 1560,
+        title: "feat: module passes",
+        url: "https://github.com/org/repo/pull/1560",
+        status: "draft",
+        baseRefName: "main",
+        headRefOid: "sha-1560",
+        rfcs: [{ id: "PRFC-0001-module", number: "PRFC-0001", title: "PRFC-0001 Module", version: "v2.0.0", raw: newMd }],
+      },
+    ],
+  });
+  assert.equal(sources[0]?.kind, "pr");
+  assert.equal(sources[0]?.id, "pr:1560");
+  assert.equal(sources[1]?.id, "ver:v1.1.0");
+  assert.equal(sources[2]?.id, "ver:v1.0.0");
+
+  const allHistory = extractAllRfcVersionSnapshots(process.cwd() + "/../..", "rfcs", { prefix: "RFC" });
+  const rfc1 = allHistory["RFC-0001-artspec-contract"];
+  assert.ok(rfc1?.en && rfc1.en.length >= 2, "batch git history should capture >=2 versions for RFC-0001");
 });

@@ -5,4 +5,5 @@ export * from "./history.js";
 export * from "./labels.js";
 export * from "./meta.js";
 export * from "./pr-status.js";
+export * from "./rich-diff.js";
 export * from "./search.js";
